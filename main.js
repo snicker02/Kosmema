@@ -1,15 +1,15 @@
 // Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
-// A spiritual successor to Deco Sketch. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
+// A spiritual successor to Deco Sketch by Ben Guerrette. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { Renderer } from './engine/gl.js?v=1.2.1';
-import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=1.2.1';
-import { Photo, decodeImage } from './engine/photo.js?v=1.2.1';
-import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=1.2.1';
-import { sections, RANDOM_SECTIONS } from './engine/params.js?v=1.2.1';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=1.2.1';
-import { hexRgb, rgbHex, hslRgb, clamp } from './engine/util.js?v=1.2.1';
+import { Renderer } from './engine/gl.js?v=1.2.2';
+import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=1.2.2';
+import { Photo, decodeImage } from './engine/photo.js?v=1.2.2';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=1.2.2';
+import { sections, RANDOM_SECTIONS } from './engine/params.js?v=1.2.2';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=1.2.2';
+import { hexRgb, rgbHex, hslRgb, clamp } from './engine/util.js?v=1.2.2';
 
-const APP = 'Kosmema', VERSION = '1.2.1';
+const APP = 'Kosmema', VERSION = '1.2.2';
 const $ = (id) => document.getElementById(id);
 const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
 const fileIn = $('file'), recBadge = $('recBadge'), recTime = $('recTime');
@@ -823,7 +823,7 @@ kit = SnickerKit.create({
   },
   keys: [['D / X / I / H', 'Draw · Erase · Eyedropper · Pan'], ['Delete', 'Clear the drawing (keeps the photo)'], ['Space (hold)', 'Pan while held'], ['[  ]', 'Brush size'],
     ['0', 'Fit the canvas in the view'], ['Enter', 'Close the polyline'], ['N', 'New line (polyline / echo)'], ['Wheel / pinch', 'Zoom; Shift+wheel or two fingers pan']],
-  about: 'Every stroke lays down shapes: stamps, chains, rays, webs and mosaics, in the spirit of Deco Sketch. Pick a brush, draw on the paper or on a photo (Photo color turns a picture into a mosaic of shapes). Settings apply to new strokes. Export renders the strokes again at any size, so they stay sharp. Save drawing keeps the strokes so you can replay them, record the replay as a video, or re-colour them from a different photo. Created with help from Claude AI.',
+  about: 'Every stroke lays down shapes: stamps, chains, rays, webs and mosaics, in the spirit of Deco Sketch by Ben Guerrette (benguerrette.info), which inspired this app and is honored here with his blessing. Pick a brush, draw on the paper or on a photo (Photo color turns a picture into a mosaic of shapes). Settings apply to new strokes. Export renders the strokes again at any size, so they stay sharp. Save drawing keeps the strokes so you can replay them, record the replay as a video, or re-colour them from a different photo. Created with help from Claude AI.',
   onChange(id, v) {
     if (id === 'palette') { const pal = PALETTES.find((x) => x[0] === v); if (pal) { pal[1].forEach((c, i) => kit.set('s' + (i + 1), c)); if (kit.get('cmode') === 'solid' || kit.get('cmode') === 'photo') kit.set('cmode', 'swatch'); } }
     else if (/^s[1-5]$/.test(id) && !loading && kit.get('palette') !== 'custom') { const pal = PALETTES.find((x) => x[0] === kit.get('palette')); if (pal && pal[1][+id[1] - 1] !== v) kit.set('palette', 'custom'); }
