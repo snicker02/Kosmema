@@ -6,8 +6,8 @@
 import { SHAPES } from './util.js';
 import { BRUSH_DEFAULTS as D, CATEGORIES, PALETTES } from './brushes.js';
 
-export const RANDOM_SECTIONS = ['shape', 'size', 'dyn', 'color', 'sym'];
-export const DICE_SECTIONS = ['shape', 'size', 'dyn', 'color', 'sym', 'auto'];
+export const RANDOM_SECTIONS = ['shape', 'size', 'dyn', 'color', 'sym'];   // the top-bar Random; the grid is left alone
+export const DICE_SECTIONS = ['shape', 'size', 'grid', 'dyn', 'color', 'sym', 'auto'];
 
 export function sections(app) {
   return [
@@ -19,6 +19,9 @@ export function sections(app) {
       id: 'shape', title: 'Shape', icon: 'shape', params: [
         { type: 'group', label: 'Shape' },
         { id: 'shape', label: 'Shape', value: D.shape, dropdown: true, wide: true, options: SHAPES.map((s) => ({ value: s[0], label: s[1] })) },
+        { id: 'shape2', label: 'Then shape 2', value: D.shape2, dropdown: true, rndSkip: ['none'], options: [{ value: 'off', label: 'Off' }].concat(SHAPES.map((s) => ({ value: s[0], label: s[0] === 'none' ? 'Gap' : s[1] }))), keys: 'sequence alternate beads' },
+        { id: 'shape3', label: 'Then shape 3', value: D.shape3, dropdown: true, options: [{ value: 'off', label: 'Off' }].concat(SHAPES.map((s) => ({ value: s[0], label: s[0] === 'none' ? 'Gap' : s[1] }))), keys: 'sequence alternate beads' },
+        { id: 'seqMode', label: 'Sequence', value: D.seqMode, options: [{ value: 'order', label: 'In order' }, { value: 'random', label: 'Random' }] },
         { id: 'sides', label: 'Sides / points', value: D.sides, min: 2, max: 16, int: true, rnd: [3, 12], keys: 'polygon star petals teeth spokes' },
         { id: 'sp', label: 'Shape detail', value: D.sp, min: 0, max: 1, step: 0.01, keys: 'roundness depth sharpness wobble turns' },
         { id: 'aspect', label: 'Stretch', value: D.aspect, min: 0.2, max: 5, log: true, step: 0.01, rnd: [0.45, 2.2], keys: 'aspect' },
@@ -61,10 +64,24 @@ export function sections(app) {
         { id: 'randAngle', label: 'Random angle', value: D.randAngle, rand: true },
         { id: 'follow', label: 'Follow stroke', value: D.follow, rand: true, keys: 'direction rotate' },
         { type: 'group', label: 'Placement' },
-        { id: 'scatter', label: 'Scatter', value: D.scatter, min: 0, max: 5, step: 0.01, rnd: [0, 1.5] },
-        { id: 'grid', label: 'Snap to grid', value: D.grid, rand: true, keys: 'mosaic' },
-        { id: 'gridSize', label: 'Grid size', value: D.gridSize, min: 0.5, max: 20, log: true, step: 0.01, rnd: [2, 8], unit: '%' },
-        { id: 'onePerCell', label: 'One per cell', value: D.onePerCell }
+        { id: 'scatter', label: 'Scatter', value: D.scatter, min: 0, max: 5, step: 0.01, rnd: [0, 1.5] }
+      ]
+    },
+    {
+      id: 'grid', title: 'Grid & guides', icon: 'tidy', params: [
+        { type: 'group', label: 'Grid' },
+        { id: 'grid', label: 'Snap to grid', value: D.grid, rand: true, keys: 'mosaic constrain to grid' },
+        { id: 'gridType', label: 'Grid type', value: D.gridType, options: [
+          { value: 'square', label: 'Square' }, { value: 'hex', label: 'Hex' }, { value: 'tri', label: 'Triangle' }, { value: 'polar', label: 'Polar' }], keys: 'hexagon triangle polar mandala rings spokes' },
+        { id: 'gridSize', label: 'Grid size', value: D.gridSize, min: 0.5, max: 20, log: true, step: 0.01, rnd: [2, 8], unit: '%', keys: 'cell ring spacing' },
+        { id: 'gridSpokes', label: 'Polar spokes', value: D.gridSpokes, min: 3, max: 64, int: true, rnd: [6, 32] },
+        { id: 'onePerCell', label: 'One per cell', value: D.onePerCell },
+        { id: 'gridShow', label: 'Show grid', value: true, norand: true, keys: 'visible overlay' },
+        { type: 'group', label: 'Stroke guide' },
+        { id: 'guide', label: 'Guide', value: 'free', norand: true, options: [
+          { value: 'free', label: 'Free' }, { value: 'line', label: 'Straight' }, { value: 'circle', label: 'Circle / arc' }], keys: 'straight line ruler circle arc constrain shift' },
+        { id: 'angleSnap', label: 'Angle snap', value: 15, norand: true, options: [{ value: 0, label: 'Off' }, { value: 15, label: '15°' }, { value: 30, label: '30°' }, { value: 45, label: '45°' }, { value: 90, label: '90°' }] },
+        { id: 'arcSweep', label: 'Arc sweep', value: 360, min: 10, max: 360, step: 1, norand: true, unit: '°', keys: 'fan half circle' }
       ]
     },
     {
@@ -95,6 +112,11 @@ export function sections(app) {
         { id: 's4', label: 'Swatch 4', value: '#118ab2', norand: true },
         { id: 's5', label: 'Swatch 5', value: '#f4f1de', norand: true },
         { id: 'swRand', label: 'New swatches', run() { app.randomSwatches(); } },
+        { type: 'group', label: 'Lens' },
+        { id: 'lens', label: 'Photo inside shapes', value: D.lens, wide: true, options: [
+          { value: 'off', label: 'Off' }, { value: 'zoom', label: 'Zoom' }, { value: 'shift', label: 'Shift (prism)' }, { value: 'mirror', label: 'Mirror' },
+          { value: 'rotate', label: 'Rotate' }, { value: 'invert', label: 'Invert' }, { value: 'kaleido', label: 'Kaleido' }, { value: 'swirl', label: 'Swirl' }], keys: 'lens fragment prism refract' },
+        { id: 'lensAmt', label: 'Lens amount', value: D.lensAmt, min: 0, max: 1, step: 0.01, rnd: [0.15, 0.85] },
         { type: 'group', label: 'Cycle / gradient / photo' },
         { id: 'cycle', label: 'Cycle speed', value: 1, min: 0, max: 8, step: 0.01, rnd: [0.3, 4], keys: 'hue rainbow' },
         { id: 'grad', label: 'Gradient', type: 'gradient', value: { name: 'Sunset', stops: [[0, '#2b1055'], [0.35, '#d53a9d'], [0.7, '#ff9a3c'], [1, '#ffe066']] } },

@@ -9,14 +9,17 @@ attribute vec4 a_col;   // rgb + alpha
 attribute vec4 a_shp;   // shape id, outline width (shape units), fill alpha, shape param
 attribute vec4 a_ex;    // pixels per shape unit, outline shade, aspect, sides / seed
 attribute vec4 a_dec;   // pinstripe count, pinstripe gap (shape units), metal sheen, unused
+attribute vec2 a_ctr;   // stamp centre in art pixels (lens stamps)
 uniform vec4 u_xf;      // clip = pos * xf.xy + xf.zw
 varying vec2 vL;
 varying vec4 vC;
 varying vec4 vS;
 varying vec4 vE;
 varying vec4 vD;
+varying vec2 vP;
+varying vec2 vQ;
 void main() {
-  vL = a_loc; vC = a_col; vS = a_shp; vE = a_ex; vD = a_dec;
+  vL = a_loc; vC = a_col; vS = a_shp; vE = a_ex; vD = a_dec; vP = a_pos; vQ = a_ctr;
   gl_Position = vec4(a_pos * u_xf.xy + u_xf.zw, 0.0, 1.0);
 }`;
 
@@ -27,7 +30,14 @@ varying vec4 vC;
 varying vec4 vS;
 varying vec4 vE;
 varying vec4 vD;
+varying vec2 vP;
+varying vec2 vQ;
 uniform float u_pxs;    // extra pixel scale (view zoom for the overlay, 1 for the art layer)
+uniform sampler2D u_photo;
+uniform float u_lens;   // 0 off, 1 zoom, 2 shift, 3 mirror, 4 rotate, 5 invert, 6 kaleido, 7 swirl
+uniform float u_lensAmt;
+uniform vec4 u_pm;      // photo uv = canvas uv * pm.xy + pm.zw
+uniform vec2 u_tres;    // size in pixels of the layer the stamp positions refer to
 const float PI = 3.14159265;
 
 float dot2(vec2 v) { return dot(v, v); }
@@ -307,13 +317,37 @@ void main() {
   float a = oc + fc * (1.0 - oc);
   if (a <= 0.0) discard;
   vec3 col = vC.rgb;
+  vec3 fcol = col;
+  bool lensOn = u_lens > 0.5 && (id < 29.5 || id > 30.5);
+  if (lensOn) {   // lens stamp: the fill shows the photo, transformed around the stamp's centre (Fragment-style prisms)
+    vec2 d = vP - vQ;
+    float rpx = max(vE.x, 1.0), amt = u_lensAmt;
+    vec2 sp = vP;
+    if (u_lens < 1.5) sp = vQ + d / (1.0 + 3.0 * amt);
+    else if (u_lens < 2.5) sp = vP + vec2(0.766, -0.643) * amt * rpx * 1.6;
+    else if (u_lens < 3.5) sp = vQ + vec2(-d.x, d.y) * (1.0 - 0.6 * amt);
+    else if (u_lens < 4.5) { float an = amt * PI; sp = vQ + mat2(cos(an), sin(an), -sin(an), cos(an)) * d; }
+    else if (u_lens < 5.5) sp = vQ + d * (1.0 - 0.7 * amt);
+    else if (u_lens < 6.5) {
+      float sec = PI / 3.0, an = atan(d.y, d.x);
+      an = abs(mod(an, sec) - 0.5 * sec);
+      sp = vQ + length(d) / (1.0 + 2.0 * amt) * vec2(cos(an), sin(an));
+    } else {
+      float an = amt * 4.0 * (1.0 - clamp(length(d) / rpx, 0.0, 1.0));
+      sp = vQ + mat2(cos(an), sin(an), -sin(an), cos(an)) * d;
+    }
+    vec2 puv = clamp((sp / u_tres) * u_pm.xy + u_pm.zw, 0.0, 1.0);
+    fcol = texture2D(u_photo, puv).rgb;
+    if (u_lens > 4.5 && u_lens < 5.5) fcol = 1.0 - fcol;
+  }
   if (vD.z > 0.0) {   // metal: a soft vertical sheen with one bright band, in the shape's own frame
     float t = vL.y;
     float sheen = 0.62 + 0.38 * cos(t * 2.4 + 0.9);
     float spec = pow(max(0.0, cos((t + 0.35) * 4.0)), 12.0) * 0.55;
     col = mix(col, min(col * (0.35 + 0.9 * sheen) + spec, 1.0), vD.z);
+    if (!lensOn) fcol = col;
   }
-  vec3 pm = col * vE.y * oc + col * fc * (1.0 - oc);
+  vec3 pm = col * vE.y * oc + fcol * fc * (1.0 - oc);
   gl_FragColor = vec4(pm, a) * vC.a;
 }`;
 
