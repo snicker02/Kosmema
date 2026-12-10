@@ -1,0 +1,268 @@
+// Kosmema — WebGL1 renderer: the art layer (premultiplied RGBA texture at the canvas resolution), stamp batches
+// drawn into it, the photo, and the composite shown on screen / read back for export and video.
+// MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
+import { STAMP_VS, STAMP_FS, VIEW_VS, VIEW_FS } from './shaders.js';
+import { SEGMENT_ID } from './util.js';
+
+const MAXQ = 16000;          // quads per draw call (Uint16 indices)
+const FPV = 20;              // floats per vertex
+const PAD = 1.5;             // anti-alias margin in pixels
+
+function compile(gl, type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('Shader: ' + gl.getShaderInfoLog(s));
+  return s;
+}
+function program(gl, vs, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl, gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, compile(gl, gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('Link: ' + gl.getProgramInfoLog(p));
+  const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name] = gl.getUniformLocation(p, a.name); }
+  return { p, u };
+}
+
+export class Renderer {
+  constructor(canvas) {
+    const gl = canvas.getContext('webgl', { alpha: false, antialias: false, premultipliedAlpha: false, preserveDrawingBuffer: false });
+    if (!gl) throw new Error('WebGL is not available in this browser.');
+    this.gl = gl; this.canvas = canvas;
+    this.stamp = program(gl, STAMP_VS, STAMP_FS);
+    this.view = program(gl, VIEW_VS, VIEW_FS);
+    this.attr = ['a_pos', 'a_loc', 'a_col', 'a_shp', 'a_ex', 'a_dec'].map((n) => gl.getAttribLocation(this.stamp.p, n));
+    this.sizes = [2, 2, 4, 4, 4, 4];
+    this.quad = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    this.vbo = gl.createBuffer();
+    this.verts = new Float32Array(MAXQ * 4 * FPV);
+    this.ibo = gl.createBuffer();
+    const idx = new Uint16Array(MAXQ * 6);
+    for (let q = 0; q < MAXQ; q++) { const v = q * 4, i = q * 6; idx[i] = v; idx[i + 1] = v + 1; idx[i + 2] = v + 2; idx[i + 3] = v + 2; idx[i + 4] = v + 1; idx[i + 5] = v + 3; }
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+    const vp = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+    this.maxSize = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), vp[0], vp[1], 8192);
+    this.photoTex = this._tex(1, 1, new Uint8Array([0, 0, 0, 255]));
+    this.hasPhoto = false;
+    this.art = this.makeTarget(4, 4);
+    this.lost = false;
+    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
+  }
+
+  _tex(w, h, data) {
+    const gl = this.gl, t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data || null);
+    return t;
+  }
+  makeTarget(w, h) {
+    const gl = this.gl;
+    const tex = this._tex(w, h, null);
+    const fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); gl.deleteTexture(tex);
+      throw new Error('Could not make a ' + w + ' × ' + h + ' render target.');
+    }
+    const t = { tex, fb, w, h };
+    this.clear(t);
+    return t;
+  }
+  freeTarget(t) { if (!t) return; const gl = this.gl; gl.deleteFramebuffer(t.fb); gl.deleteTexture(t.tex); }
+  clear(t) {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
+    gl.viewport(0, 0, t.w, t.h);
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  }
+  setArtSize(w, h) {
+    if (this.art.w === w && this.art.h === h) { this.clear(this.art); return; }
+    const old = this.art;
+    this.art = this.makeTarget(w, h);
+    this.freeTarget(old);
+  }
+
+  setPhoto(src) {
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, this.photoTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+    this.hasPhoto = true;
+  }
+  clearPhoto() { this.hasPhoto = false; }
+
+  _blend(mode) {
+    const gl = this.gl;
+    gl.enable(gl.BLEND);
+    if (mode === 'erase') gl.blendFuncSeparate(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
+    else if (mode === 'add') gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    else if (mode === 'screen') gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_COLOR, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  }
+
+  // stamps (su units) -> quads in pixels (S = pixels per su)
+  _fill(stamps, from, S) {
+    const V = this.verts;
+    let q = 0, i = from;
+    const put = (o, x, y, lx, ly, st, sh, ex, dc) => {
+      V[o] = x; V[o + 1] = y; V[o + 2] = lx; V[o + 3] = ly;
+      V[o + 4] = st.col[0]; V[o + 5] = st.col[1]; V[o + 6] = st.col[2]; V[o + 7] = st.a;
+      V[o + 8] = sh[0]; V[o + 9] = sh[1]; V[o + 10] = sh[2]; V[o + 11] = sh[3];
+      V[o + 12] = ex[0]; V[o + 13] = ex[1]; V[o + 14] = ex[2]; V[o + 15] = ex[3];
+      V[o + 16] = dc[0]; V[o + 17] = dc[1]; V[o + 18] = dc[2]; V[o + 19] = dc[3];
+    };
+    const SEGDEC = [1, 0, 0, 0];
+    const pad = PAD / S;
+    for (; i < stamps.length && q < MAXQ; i++) {
+      let st = stamps[i];
+      let cx, cy, hx, hy, unit, rot, sh, ex, dc = SEGDEC, flip = false;
+      if (st.k === 1) {
+        const dx = st.x2 - st.x, dy = st.y2 - st.y, L = Math.hypot(dx, dy) / 2;
+        let rw = st.w / 2, a = st.a;
+        if (rw * S < 0.5) { a *= (rw * S) / 0.5; rw = 0.5 / S; }
+        if (a <= 0.002) continue;
+        cx = (st.x + st.x2) / 2; cy = (st.y + st.y2) / 2;
+        rot = Math.atan2(dy, dx); unit = rw;
+        hx = L + rw + pad; hy = rw + pad;
+        sh = [SEGMENT_ID, 0, 1, L / rw]; ex = [rw * S, 1, 1, 0];
+        if (a !== st.a) st = Object.assign({}, st, { a });
+      } else {
+        if (st.r * S < 0.35 || st.a <= 0.002) continue;
+        cx = st.x; cy = st.y; rot = st.rot; unit = st.r; flip = st.flip;
+        const ow = st.wl / 2;
+        hx = st.r * st.asp * 1.2 + ow + pad; hy = st.r * 1.2 + ow + pad;
+        sh = [st.id, st.wl / st.r, st.fa, st.sp]; ex = [st.r * S, st.shade, st.asp, st.sides];
+        dc = [st.stripes || 1, ((st.wl || 0) / st.r) * (1 + (st.gap || 0)), st.metal || 0, 0];
+      }
+      const c = Math.cos(rot), s = Math.sin(rot), lx = hx / unit, ly = hy / unit, fx = flip ? -1 : 1;
+      const o = q * 4 * FPV;
+      for (let v = 0; v < 4; v++) {
+        const sx = v & 1 ? 1 : -1, sy = v & 2 ? 1 : -1;
+        const ox = sx * hx, oy = sy * hy;
+        put(o + v * FPV, (cx + ox * c - oy * s) * S, (cy + ox * s + oy * c) * S, sx * lx * fx, sy * ly, st, sh, ex, dc);
+      }
+      q++;
+    }
+    return { q, next: i };
+  }
+
+  _drawStampList(stamps, S, xf, pxs) {
+    const gl = this.gl, P = this.stamp;
+    gl.useProgram(P.p);
+    gl.uniform4fv(P.u.u_xf, xf);
+    gl.uniform1f(P.u.u_pxs, pxs);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo);
+    let off = 0;
+    for (let k = 0; k < 6; k++) {
+      gl.enableVertexAttribArray(this.attr[k]);
+    }
+    let from = 0;
+    while (from < stamps.length) {
+      const { q, next } = this._fill(stamps, from, S);
+      from = next;
+      if (!q) continue;
+      gl.bufferData(gl.ARRAY_BUFFER, this.verts.subarray(0, q * 4 * FPV), gl.STREAM_DRAW);
+      off = 0;
+      for (let k = 0; k < 6; k++) {
+        gl.vertexAttribPointer(this.attr[k], this.sizes[k], gl.FLOAT, false, FPV * 4, off * 4);
+        off += this.sizes[k];
+      }
+      gl.drawElements(gl.TRIANGLES, q * 6, gl.UNSIGNED_SHORT, 0);
+    }
+    for (let k = 0; k < 6; k++) gl.disableVertexAttribArray(this.attr[k]);
+  }
+
+  // draw into a target (default: the art layer); S = pixels per su of that target
+  drawStamps(stamps, S, blend, target) {
+    if (!stamps || !stamps.length) return;
+    const gl = this.gl, t = target || this.art;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
+    gl.viewport(0, 0, t.w, t.h);
+    this._blend(blend);
+    this._drawStampList(stamps, S, [2 / t.w, 2 / t.h, -1, -1], 1);
+    gl.disable(gl.BLEND);
+  }
+
+  // composite: o = { bg:[r,g,b], photoA, pm:[sx,sy,ox,oy], paste:[r,g,b], off:[x,y,zoom], art (target), artOn }
+  composite(target, w, h, o) {
+    const gl = this.gl, P = this.view, art = o.art || this.art;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.fb : null);
+    gl.viewport(0, 0, w, h);
+    gl.disable(gl.BLEND);
+    gl.useProgram(P.p);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, art.tex);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.photoTex);
+    gl.uniform1i(P.u.u_art, 0); gl.uniform1i(P.u.u_photo, 1);
+    gl.uniform2f(P.u.u_res, art.w, art.h);
+    gl.uniform3fv(P.u.u_off, o.off);
+    gl.uniform1f(P.u.u_ch, target ? 0 : h);
+    gl.uniform1f(P.u.u_yflip, target ? 1 : -1);
+    gl.uniform3fv(P.u.u_bg, o.bg);
+    gl.uniform1f(P.u.u_pa, o.photoA);
+    gl.uniform4fv(P.u.u_pm, o.pm || [1, 1, 0, 0]);
+    gl.uniform1f(P.u.u_hasPhoto, this.hasPhoto ? 1 : 0);
+    gl.uniform3fv(P.u.u_paste, o.paste || [0.1, 0.1, 0.11]);
+    gl.uniform1f(P.u.u_artOn, o.artOn === false ? 0 : 1);
+    const loc = gl.getAttribLocation(P.p, 'a_pos');
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.disableVertexAttribArray(loc);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+
+  // stamps drawn straight onto the screen over the composite (previews)
+  overlay(stamps, S, view) {
+    if (!stamps || !stamps.length) return;
+    const gl = this.gl, cw = this.canvas.width, ch = this.canvas.height, z = view.z;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, cw, ch);
+    this._blend('normal');
+    this._drawStampList(stamps, S, [2 * z / cw, -2 * z / ch, 2 * view.ox / cw - 1, 1 - 2 * view.oy / ch], z);
+    gl.disable(gl.BLEND);
+  }
+
+  read(target) {
+    const gl = this.gl, px = new Uint8Array(target.w * target.h * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.fb);
+    gl.readPixels(0, 0, target.w, target.h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return px;
+  }
+  readScreen(x, y) {
+    const gl = this.gl, px = new Uint8Array(4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.readPixels(x, this.canvas.height - 1 - y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return px;
+  }
+
+  // full-size render: drawAll(target, S) draws every stroke into a fresh transparent layer of w × h
+  renderPixels(w, h, drawAll, o) {
+    const layer = this.makeTarget(w, h);
+    let out = null;
+    try {
+      drawAll(layer, Math.min(w, h));
+      out = this.makeTarget(w, h);
+      this.composite(out, w, h, Object.assign({}, o, { art: layer, off: [0, 0, 1] }));
+      return this.read(out);
+    } finally {
+      this.freeTarget(layer); this.freeTarget(out);
+    }
+  }
+  // the current art layer composited at w × h (video frames)
+  frame(w, h, o, target) {
+    this.composite(target, w, h, Object.assign({}, o, { off: [0, 0, w / this.art.w] }));
+    return this.read(target);
+  }
+}

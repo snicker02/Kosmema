@@ -1,0 +1,68 @@
+# Kosmema
+
+**Live:** https://snicker02.github.io/Kosmema/
+
+Kosmema (Greek *κόσμημα*, "ornament") is a decorative sketching app for the browser. Every stroke lays down shapes: stamps, chains, rays, webs and mosaics. It's a spiritual successor to the old Deco Sketch app for iOS and Android, which is no longer available.
+
+## Features
+
+- **119 brushes in 11 categories**: Art Deco, Circles, Blocks, Triangles, Polygons, Stars, Lines, Webs, Organic, Mosaic and Neon. Each one has a live preview. Picking a brush is only a starting point, and every setting stays editable.
+- **31 shapes**, including 10 Art Deco motifs (sunburst, fan / shell, ziggurat, stepped arch, chevron stack, fountain, lightning bolt, fluted column, lattice grille, keystone), each drawn as an anti-aliased signed distance field: circle, square, rounded square, polygon, star, sparkle, diamond, cross, heart, dome, arc, moon, leaf, flower, gear, spiral, dash, chevron, asterisk, drop and blob. Each shape can be outlined, filled or both, with nested copies that scale, twist and stack into tiers (Copy lift builds setback towers). Pinstripes give up to 4 parallel outlines, and Metal sheen shades shapes like gold or chrome inlay.
+- **Paths**: Art Deco frieze (a straight band of evenly repeated ornaments, locked to your first drag direction), Deco frame (drag a box to get nested stepped frames with corner and centre ornaments), Streamline speed lines (parallel strands), stamps, chains, rays from the start point, echo rays (every point of a stroke draws a line back to where the previous stroke ended, like Deco Sketch's Dot Lines Echo; New line starts fresh), webs that connect nearby stamps, fur, and polylines built by tapping points, with Close shape and New line.
+- **Dynamics**: draw speed can change the size, outline width and opacity, and pen pressure can change the size. There is also smoothing, size and angle jitter, random angle, follow-the-stroke, scatter, and grid snapping for mosaics.
+- **Color** can be solid, come from 5 swatches (20 palette presets, including Deco gold, Deco jade, Miami Deco and Chrome & navy, or set each one), step to the next swatch with every stroke and every polyline side (Deco Sketch's Color Cycle), cycle through hues, follow an Iris gradient along the stroke, or be sampled from a photo, at a single point or averaged under the shape. Sampling a photo turns it into a mosaic. You can also add hue and lightness jitter and pick colors with an eyedropper.
+- **Symmetry**: mirror left/right or top/bottom, four-way, radial, or kaleidoscope, with on-screen guides.
+- **Photo**: open, drop, paste or take a photo from the Shelf, then draw over it. You set how strongly the photo shows while you draw and in the export separately.
+- **Replay**: watch the drawing build up stroke by stroke, or record the replay or a live session as an MP4 or WebM video.
+- **Export** in PNG, JPG or WebP at any size up to your GPU's limit. The strokes are drawn again at that size, so they stay sharp.
+- **Save drawing** writes the strokes, settings and photo to a `.json` file. Open it again to keep drawing, replay it, or re-color it from a different photo.
+- **Erase** with the current brush, and undo or redo any stroke or polyline point.
+
+## Controls
+
+| | Desktop | Phone / tablet |
+|---|---|---|
+| Draw | drag | one finger |
+| Zoom | wheel | pinch |
+| Pan | Space + drag, middle or right drag, Shift + wheel | two fingers |
+| Tools | D draw · X erase · I eyedropper · H pan · 0 fit | top bar |
+| Brush size | `[` `]` | Size & angle tab |
+| Clear drawing (keeps the photo) | Clear button · Delete | Clear button |
+| Polyline / echo | Enter closes · N starts a new line | Close shape / New line buttons |
+
+Settings apply to new strokes. Each stroke keeps the settings it was drawn with.
+
+## Structure
+
+```
+index.html          page + shared kit / shelf / analytics
+main.js             app: input, history, polylines, files, export, replay, video, brush picker
+css/style.css
+engine/shaders.js   GLSL: SDF stamp shader, composite shader
+engine/gl.js        WebGL1 renderer: art layer, stamp batches, composite, read-back
+engine/stamps.js    deterministic stroke → stamps generator (paths, dynamics, symmetry, color)
+engine/brushes.js   brush library
+engine/params.js    settings schema for snicker-kit
+engine/photo.js     photo decode, cover fit, CPU sampling pyramid
+engine/recorder.js  WebM / MP4 recording (MediaRecorder, or WebCodecs + a small MP4 muxer)
+engine/util.js      random numbers, color conversion, shape table
+snicker-ui.js       shared themes + export file names
+```
+
+The app uses WebGL1 and has no dependencies. Desktop and phone layouts come from the shared `snicker-kit` on snicker02.github.io.
+
+## Changelog
+
+- **1.2.1**: "Created with help from Claude AI" credit at the bottom of the app and this README.
+- **1.2.0**: Art Deco: new category of 18 brushes, 10 Deco motif shapes, pinstripe outlines, metal sheen, tiered copies (Copy lift), frieze / Deco frame / speed-line paths, 4 Deco palettes. Deco brushes turn on left/right mirroring; other brushes turn it back off.
+- **1.1.0**: from Jerry Jobe's Deco Sketch tutorial part 2: Echo path (rays from the last stroke's end, New line resets it), Next swatch color mode (each stroke / polyline side takes the next swatch), 16 swatch palettes, new brushes Echo burst, Echo dots, Radiating, Radial arcs, Slinky.
+- **1.0.1**: Clear button in the top bar (and the Delete key) wipes the drawing but keeps the photo; Undo brings it back. Reset only resets settings.
+- **1.0.0**: first release.
+
+## License
+
+MIT © 2026 Brad Stefanov (snicker02)
+
+---
+
+Created with help from Claude AI

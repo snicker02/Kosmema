@@ -1,0 +1,188 @@
+// Kosmema — the brush library. A brush is a starting point: picking one resets the shape / stroke / dynamics
+// settings to BRUSH_DEFAULTS and applies its own values. Colour, symmetry and canvas settings are left alone.
+// MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
+
+export const BRUSH_DEFAULTS = {
+  shape: 'circle', path: 'stamp', spacing: 100, count: 1, nest: 0.7, twist: 0, stackY: 0, aspect: 1, sides: 5, sp: 0.5,
+  size: 6, sizeJit: 0, outline: 3, stripes: 1, stripeGap: 1.5, lineW: 2, fill: false, fillA: 1, shade: 1, metal: 0,
+  angle: 0, angleJit: 0, randAngle: false, follow: false, scatter: 0,
+  grid: false, gridSize: 4, onePerCell: true,
+  spdSize: 0, spdWidth: 0, spdAlpha: 0, opacity: 1, reach: 10, density: 0.3, blend: 'normal'
+};
+
+export const CATEGORIES = ['Art Deco', 'Circles', 'Blocks', 'Triangles', 'Polygons', 'Stars', 'Lines', 'Webs', 'Organic', 'Mosaic', 'Neon'];
+
+const B = [];
+const b = (cat, name, o) => B.push({ cat, name, id: (cat + '-' + name).toLowerCase().replace(/[^a-z0-9]+/g, '-'), set: o });
+const F = { fill: true, outline: 0 };
+
+// Art Deco (1920s–30s architecture). Brushes with sym: 'mirrorX' turn on left/right mirroring, the way facades are built;
+// picking a brush without it turns that mirroring off again.
+const M = { sym: 'mirrorX' };
+b('Art Deco', 'Sunburst', { ...F, ...M, shape: 'sunburst', sides: 11, sp: 0.4, metal: 0.6, size: 14, spacing: 260 });
+b('Art Deco', 'Rising suns', { ...F, shape: 'sunburst', sides: 9, sp: 0.3, metal: 0.5, size: 8, path: 'frieze', spacing: 105 });
+b('Art Deco', 'Shell frieze', { ...F, shape: 'fan', sides: 4, sp: 0.4, path: 'frieze', size: 7, spacing: 96 });
+b('Art Deco', 'Fans', { ...M, shape: 'fan', sides: 5, sp: 0.3, outline: 1.2, stripes: 2, stripeGap: 2, size: 10, spacing: 170 });
+b('Art Deco', 'Ziggurat', { ...F, ...M, shape: 'ziggurat', sides: 5, sp: 0.4, metal: 0.5, size: 16, spacing: 300 });
+b('Art Deco', 'Setback tower', { ...M, shape: 'square', aspect: 0.5, fill: true, outline: 1, shade: 0.5, count: 5, nest: 0.8, stackY: 1, size: 12, spacing: 300 });
+b('Art Deco', 'Portal', { ...M, shape: 'portal', sides: 4, sp: 0.4, fill: true, outline: 1.2, stripes: 2, stripeGap: 1.6, shade: 1.4, metal: 0.4, size: 16, spacing: 320 });
+b('Art Deco', 'Crown', { ...M, shape: 'fan', sides: 5, sp: 0.2, fill: true, fillA: 0.25, outline: 1.4, stripes: 2, count: 3, nest: 0.72, stackY: 0.55, size: 14, spacing: 320 });
+b('Art Deco', 'Chevron band', { ...F, shape: 'chevrons', sides: 4, sp: 0.4, path: 'frieze', size: 7, spacing: 100 });
+b('Art Deco', 'Fountain', { ...F, ...M, shape: 'fountain', sides: 4, sp: 0.4, metal: 0.5, size: 14, spacing: 300 });
+b('Art Deco', 'Bolts', { ...F, ...M, shape: 'bolt', sp: 0.3, size: 7, spacing: 170 });
+b('Art Deco', 'Colonnade', { ...F, shape: 'column', sides: 5, sp: 0.4, metal: 0.6, path: 'frieze', size: 12, spacing: 115 });
+b('Art Deco', 'Grille', { shape: 'lattice', sides: 4, sp: 0.3, outline: 0, fill: true, grid: true, gridSize: 6, size: 6.2 });
+b('Art Deco', 'Keystones', { shape: 'keystone', sp: 0.4, fill: true, outline: 1.2, shade: 0.5, stripes: 2, path: 'frieze', size: 7, spacing: 115 });
+b('Art Deco', 'Deco frame', { ...F, shape: 'sunburst', sides: 7, sp: 0.4, metal: 0.5, path: 'frame', lineW: 1.5, count: 3, stripeGap: 1.5, size: 5 });
+b('Art Deco', 'Speed lines', { shape: 'none', path: 'speed', lineW: 1.3, stripes: 3, stripeGap: 1, spacing: 20 });
+b('Art Deco', 'Inlay rings', { ...M, outline: 1, stripes: 4, stripeGap: 2, fill: true, fillA: 0.18, metal: 0.8, spacing: 160, size: 9 });
+b('Art Deco', 'Diamond inlay', { ...M, shape: 'diamond', sp: 0.3, outline: 1.2, stripes: 3, stripeGap: 1.6, fill: true, fillA: 0.15, metal: 0.6, spacing: 170, size: 9 });
+
+// Circles
+b('Circles', 'Dots', { ...F, spacing: 150 });
+b('Circles', 'Rings', { outline: 3, spacing: 80 });
+b('Circles', 'Concentric', { outline: 2, count: 4, nest: 0.72, spacing: 140 });
+b('Circles', 'Bubbles', { outline: 2, fill: true, fillA: 0.15, sizeJit: 0.7, scatter: 1.2, spacing: 120 });
+b('Circles', 'Pearl chain', { ...F, path: 'chain', lineW: 1.5, spacing: 160 });
+b('Circles', 'Speed dots', { ...F, spdSize: 1, spacing: 120 });
+b('Circles', 'Soap', { outline: 1.5, fill: true, fillA: 0.08, count: 2, nest: 0.85, sizeJit: 0.5, scatter: 0.8, spacing: 110 });
+b('Circles', 'Orbits', { outline: 1, count: 6, nest: 0.82, spacing: 300, sizeJit: 0.3 });
+b('Circles', 'Confetti', { ...F, size: 2.5, sizeJit: 0.8, scatter: 3, spacing: 70 });
+b('Circles', 'Slinky', { outline: 1.5, aspect: 0.45, follow: true, spacing: 14 });
+b('Circles', 'Target', { ...F, count: 5, nest: 0.78, shade: 1, spacing: 220 });
+
+// Blocks
+b('Blocks', 'Blocks', { ...F, shape: 'square', spacing: 110 });
+b('Blocks', 'Boxes', { shape: 'square', outline: 3, spacing: 90 });
+b('Blocks', 'Tumble', { shape: 'square', outline: 2, randAngle: true, sizeJit: 0.5, scatter: 0.6 });
+b('Blocks', 'Nested', { shape: 'square', outline: 2, count: 4, nest: 0.7, spacing: 160 });
+b('Blocks', 'Twisted', { shape: 'square', outline: 1.5, count: 6, nest: 0.82, twist: 12, spacing: 200 });
+b('Blocks', 'Tiles', { ...F, shape: 'rounded', sp: 0.4, spacing: 115 });
+b('Blocks', 'Bricks', { shape: 'square', fill: true, outline: 1.5, shade: 0.5, aspect: 2, follow: true, spacing: 105 });
+b('Blocks', 'Cards', { shape: 'square', fill: true, fillA: 0.6, outline: 1, aspect: 0.35, follow: true, spacing: 40 });
+b('Blocks', 'Frames', { shape: 'square', outline: 4, follow: true, spacing: 25 });
+b('Blocks', 'Pillows', { shape: 'rounded', sp: 0.9, fill: true, outline: 2, shade: 0.55, randAngle: true, sizeJit: 0.4 });
+
+// Triangles
+b('Triangles', 'Triangles', { ...F, shape: 'poly', sides: 3, follow: true, spacing: 110 });
+b('Triangles', 'Arrows', { ...F, shape: 'poly', sides: 3, aspect: 1.6, follow: true, spacing: 120 });
+b('Triangles', 'Shards', { shape: 'poly', sides: 3, fill: true, fillA: 0.7, outline: 1, randAngle: true, sizeJit: 0.7, scatter: 1 });
+b('Triangles', 'Pyramid', { shape: 'poly', sides: 3, outline: 2, count: 4, nest: 0.65, angle: -90, spacing: 150 });
+b('Triangles', 'Fractal', { shape: 'poly', sides: 3, fill: true, fillA: 0.3, outline: 1.5, count: 3, nest: 0.5, twist: 180, spacing: 140 });
+b('Triangles', 'Ribbon', { shape: 'poly', sides: 3, fill: true, fillA: 0.5, outline: 1, aspect: 0.5, follow: true, angle: 90, spacing: 30 });
+b('Triangles', 'Teeth', { ...F, shape: 'poly', sides: 3, follow: true, angle: -90, spacing: 60 });
+b('Triangles', 'Kites', { shape: 'diamond', sp: 0.2, fill: true, outline: 1.5, shade: 0.5, follow: true, spacing: 120 });
+
+// Polygons
+b('Polygons', 'Hexes', { ...F, shape: 'poly', sides: 6, spacing: 100 });
+b('Polygons', 'Pentagons', { shape: 'poly', sides: 5, outline: 2, randAngle: true, spacing: 110 });
+b('Polygons', 'Octagons', { shape: 'poly', sides: 8, fill: true, fillA: 0.5, outline: 1.5 });
+b('Polygons', 'Diamonds', { ...F, shape: 'diamond', sp: 0.4, spacing: 110 });
+b('Polygons', 'Diamond chain', { shape: 'diamond', sp: 0.3, outline: 1.5, path: 'chain', lineW: 1, follow: true, spacing: 150 });
+b('Polygons', 'Crystal', { shape: 'poly', sides: 6, outline: 1.5, count: 3, nest: 0.6, twist: 30, spacing: 150 });
+b('Polygons', 'Nested hex', { shape: 'poly', sides: 6, outline: 1.5, count: 5, nest: 0.75, spacing: 180 });
+b('Polygons', 'Gears', { ...F, shape: 'gear', sides: 10, sp: 0.5, randAngle: true, spacing: 120 });
+b('Polygons', 'Crosses', { ...F, shape: 'cross', sp: 0.3, randAngle: true, sizeJit: 0.4, spacing: 120 });
+b('Polygons', 'Domes', { ...F, shape: 'dome', follow: true, spacing: 70 });
+
+// Stars
+b('Stars', 'Stars', { ...F, shape: 'star', sides: 5, sp: 0.5, randAngle: true, sizeJit: 0.5, scatter: 0.8, spacing: 140 });
+b('Stars', 'Starburst', { ...F, shape: 'star', sides: 12, sp: 0.75, spacing: 130 });
+b('Stars', 'Sparkles', { ...F, shape: 'sparkle', sp: 0.4, sizeJit: 0.8, scatter: 1.5, spacing: 160 });
+b('Stars', 'Outlines', { shape: 'star', sides: 5, sp: 0.5, outline: 2 });
+b('Stars', 'Compass', { shape: 'star', sides: 4, sp: 0.7, fill: true, fillA: 0.7, outline: 1, count: 2, nest: 0.6, twist: 45, spacing: 150 });
+b('Stars', 'Asterisks', { shape: 'asterisk', sides: 6, sp: 0.2, randAngle: true, spacing: 110 });
+b('Stars', 'Snowflakes', { shape: 'asterisk', sides: 6, sp: 0.1, count: 2, nest: 0.5, twist: 30, sizeJit: 0.5, scatter: 0.8, spacing: 160 });
+b('Stars', 'Star chain', { ...F, shape: 'star', sides: 5, sp: 0.5, path: 'chain', lineW: 1, spacing: 150 });
+b('Stars', 'Nested stars', { shape: 'star', sides: 6, sp: 0.5, outline: 1.5, count: 4, nest: 0.7, twist: 15, spacing: 170 });
+b('Stars', 'Pinwheel', { shape: 'star', sides: 8, sp: 0.6, fill: true, outline: 1, shade: 0.4, count: 3, nest: 0.7, twist: 22.5, spacing: 150 });
+
+// Lines
+b('Lines', 'Line', { shape: 'none', path: 'chain', lineW: 3, spacing: 25 });
+b('Lines', 'Speed line', { shape: 'none', path: 'chain', lineW: 3, spdWidth: 1, spacing: 20 });
+b('Lines', 'Hatch', { ...F, shape: 'dash', sp: 0.05, follow: true, angle: 90, spacing: 30 });
+b('Lines', 'Cross hatch', { shape: 'asterisk', sides: 2, sp: 0.05, follow: true, angle: 45, spacing: 40 });
+b('Lines', 'Dashes', { ...F, shape: 'dash', sp: 0.3, follow: true, spacing: 160 });
+b('Lines', 'Rays', { shape: 'none', path: 'rays', lineW: 1, spacing: 30 });
+b('Lines', 'Ray dots', { ...F, size: 1.5, path: 'rays', lineW: 0.7, spacing: 300 });
+b('Lines', 'Chevrons', { ...F, shape: 'chevron', sp: 0.3, follow: true, spacing: 70 });
+b('Lines', 'Polyline', { ...F, size: 2.2, path: 'poly', lineW: 3 });
+b('Lines', 'Polyline boxes', { shape: 'square', outline: 2, size: 3, path: 'poly', lineW: 2 });
+b('Lines', 'Echo burst', { shape: 'none', path: 'echo', lineW: 1, spacing: 40 });
+b('Lines', 'Echo dots', { ...F, size: 1.5, path: 'echo', lineW: 0.8, spacing: 120 });
+b('Lines', 'Radiating', { ...F, size: 2, path: 'rays', lineW: 1.2, spacing: 60 });
+b('Lines', 'Radial arcs', { ...F, shape: 'arc', sp: 0.6, follow: true, angle: 90, path: 'chain', lineW: 1, spacing: 120, size: 7 });
+b('Lines', 'Arcs', { ...F, shape: 'arc', sp: 0.5, follow: true, spacing: 80 });
+
+// Webs
+b('Webs', 'Web', { shape: 'none', path: 'web', lineW: 0.8, reach: 12, density: 0.35, opacity: 0.8, spacing: 30 });
+b('Webs', 'Web dots', { ...F, size: 1.2, path: 'web', lineW: 0.6, reach: 10, density: 0.25, spacing: 200 });
+b('Webs', 'Fur', { shape: 'none', path: 'fur', lineW: 0.7, reach: 8, density: 0.5, spacing: 15 });
+b('Webs', 'Sketchy', { shape: 'none', path: 'web', lineW: 0.7, reach: 6, density: 0.6, opacity: 0.6, spacing: 20 });
+b('Webs', 'Constellation', { ...F, shape: 'sparkle', sp: 0.5, path: 'web', lineW: 0.5, reach: 20, density: 0.15, sizeJit: 0.8, spacing: 200, size: 3 });
+b('Webs', 'Net', { shape: 'circle', outline: 1, path: 'web', lineW: 0.7, reach: 15, density: 0.3, spacing: 120 });
+b('Webs', 'Rings web', { shape: 'circle', outline: 1.5, count: 3, nest: 0.6, path: 'web', lineW: 0.5, reach: 14, density: 0.2, spacing: 180 });
+
+// Organic
+b('Organic', 'Leaves', { shape: 'leaf', sp: 0.5, fill: true, outline: 1, shade: 0.5, follow: true, angleJit: 0.3, scatter: 0.5, spacing: 70 });
+b('Organic', 'Petals', { shape: 'flower', sides: 5, sp: 0.5, fill: true, outline: 1, shade: 0.6, randAngle: true, sizeJit: 0.5, scatter: 0.6 });
+b('Organic', 'Daisies', { ...F, shape: 'flower', sides: 8, sp: 0.7, count: 2, nest: 0.35, randAngle: true, spacing: 140 });
+b('Organic', 'Hearts', { ...F, shape: 'heart', sizeJit: 0.5, scatter: 0.6, angleJit: 0.2, spacing: 140 });
+b('Organic', 'Moons', { ...F, shape: 'moon', sp: 0.5, randAngle: true, spacing: 120 });
+b('Organic', 'Drops', { ...F, shape: 'drop', sp: 0.3, follow: true, sizeJit: 0.5, spacing: 120 });
+b('Organic', 'Blobs', { ...F, shape: 'blob', sp: 0.6, sizeJit: 0.5, scatter: 0.6, randAngle: true });
+b('Organic', 'Spirals', { ...F, shape: 'spiral', sp: 0.4, randAngle: true, sizeJit: 0.5, spacing: 150 });
+b('Organic', 'Scales', { shape: 'dome', fill: true, outline: 1.5, shade: 0.5, follow: true, angle: 90, spacing: 40 });
+b('Organic', 'Vines', { shape: 'leaf', sp: 0.4, fill: true, outline: 0, follow: true, path: 'chain', lineW: 1.5, angleJit: 0.5, size: 3, spacing: 120 });
+
+// Mosaic (grid snapping; with Photo colour these turn a photo into a mosaic)
+b('Mosaic', 'Tiles', { ...F, shape: 'square', grid: true, gridSize: 3, size: 3.4 });
+b('Mosaic', 'Grout', { ...F, shape: 'square', grid: true, gridSize: 3, size: 3.6, sp: 0.2 });
+b('Mosaic', 'Halftone', { ...F, grid: true, gridSize: 2.5, size: 2.5 });
+b('Mosaic', 'Hex mosaic', { ...F, shape: 'poly', sides: 6, grid: true, gridSize: 3, size: 3.8, angle: 30 });
+b('Mosaic', 'Stained glass', { shape: 'square', fill: true, outline: 2.5, shade: 0.15, grid: true, gridSize: 5, size: 7 });
+b('Mosaic', 'Studs', { shape: 'rounded', sp: 0.2, fill: true, outline: 1, shade: 0.7, count: 2, nest: 0.6, grid: true, gridSize: 4, size: 5.6 });
+b('Mosaic', 'Diamond grid', { ...F, shape: 'diamond', sp: 0.5, grid: true, gridSize: 3, size: 3.2 });
+b('Mosaic', 'Cross stitch', { shape: 'asterisk', sides: 2, sp: 0.25, angle: 45, grid: true, gridSize: 2, size: 2.6 });
+b('Mosaic', 'Pointillism', { ...F, size: 1.2, sizeJit: 0.3, scatter: 3, spacing: 15 });
+b('Mosaic', 'Pixel rings', { shape: 'circle', outline: 2, grid: true, gridSize: 3, size: 3 });
+
+// Neon (additive: best on a dark paper)
+b('Neon', 'Neon rings', { outline: 3, count: 2, nest: 0.8, blend: 'add', opacity: 0.7 });
+b('Neon', 'Glow dots', { ...F, blend: 'add', opacity: 0.25, sizeJit: 0.6, scatter: 0.6, spacing: 60 });
+b('Neon', 'Neon web', { shape: 'none', path: 'web', lineW: 0.6, reach: 12, density: 0.35, blend: 'add', opacity: 0.6, spacing: 30 });
+b('Neon', 'Neon stars', { shape: 'star', sides: 5, sp: 0.5, outline: 2, blend: 'add', randAngle: true });
+b('Neon', 'Lasers', { shape: 'none', path: 'rays', lineW: 0.8, blend: 'add', opacity: 0.5, spacing: 30 });
+b('Neon', 'Light trail', { shape: 'none', path: 'chain', lineW: 6, blend: 'add', opacity: 0.2, spacing: 15 });
+b('Neon', 'Plasma', { ...F, size: 10, sizeJit: 0.5, blend: 'add', opacity: 0.08, spacing: 10 });
+b('Neon', 'Neon polyline', { shape: 'circle', outline: 2, size: 2.5, path: 'poly', lineW: 2, blend: 'add' });
+b('Neon', 'Neon squares', { shape: 'square', outline: 2, randAngle: true, sizeJit: 0.6, blend: 'add' });
+b('Neon', 'Aurora', { ...F, shape: 'dash', sp: 0.5, follow: true, angle: 90, size: 12, blend: 'add', opacity: 0.12, spacing: 8 });
+
+export const BRUSHES = B;
+
+// Five-colour palettes for the swatches (Deco Sketch's swatch presets)
+export const PALETTES = [
+  ['Candy', ['#ef476f', '#ffd166', '#06d6a0', '#118ab2', '#f4f1de']],
+  ['Sunset', ['#2b1055', '#7c2b8c', '#d53a9d', '#ff9a3c', '#ffe066']],
+  ['Ocean', ['#03045e', '#0077b6', '#00b4d8', '#90e0ef', '#caf0f8']],
+  ['Forest', ['#1b4332', '#2d6a4f', '#52b788', '#b7e4c7', '#d8f3dc']],
+  ['Neon', ['#ff00e5', '#00f0ff', '#39ff14', '#fff01f', '#ff3131']],
+  ['Ember', ['#370617', '#9d0208', '#dc2f02', '#f48c06', '#ffba08']],
+  ['Pastel', ['#ffadad', '#ffd6a5', '#fdffb6', '#caffbf', '#a0c4ff']],
+  ['Mono', ['#111111', '#444444', '#888888', '#cccccc', '#ffffff']],
+  ['Sepia', ['#3e2723', '#6d4c41', '#a1887f', '#d7ccc8', '#efebe9']],
+  ['Retro', ['#264653', '#2a9d8f', '#e9c46a', '#f4a261', '#e76f51']],
+  ['Berry', ['#4a0e4e', '#81267e', '#c32b81', '#f0447b', '#ffb3c6']],
+  ['Ice', ['#e0fbfc', '#c2dfe3', '#9db4c0', '#5c6b73', '#253237']],
+  ['Gold', ['#3d2c00', '#7a5a00', '#c9a227', '#f2d16b', '#fff4c2']],
+  ['Primary', ['#d62828', '#f77f00', '#fcbf49', '#003049', '#eae2b7']],
+  ['Desert', ['#6b4226', '#c97b45', '#e9b872', '#f4e1c1', '#a3b18a']],
+  ['Galaxy', ['#0b0c2a', '#3c1a5b', '#7b2cbf', '#c77dff', '#e0aaff']],
+  ['Deco gold', ['#e3c46a', '#b08d3c', '#f5ecd0', '#1f3b2c', '#0d0d0d']],
+  ['Deco jade', ['#2fa58a', '#d9c28a', '#f2ead3', '#0f5d4e', '#101010']],
+  ['Miami Deco', ['#f7a8c4', '#7fd6d0', '#b8ecc6', '#fbe3b0', '#3e7cb1']],
+  ['Chrome & navy', ['#d7dde3', '#9aa6b2', '#ffffff', '#28467a', '#0b1d3a']]
+];
+export const BRUSH_BY_ID = Object.fromEntries(B.map((x) => [x.id, x]));
+export const DEFAULT_BRUSH = 'circles-concentric';

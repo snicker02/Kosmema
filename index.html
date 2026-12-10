@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Kosmema — decorative shape sketching</title>
+<meta name="description" content="Draw with shapes: stamps, chains, rays, webs and photo mosaics. A browser successor to Deco Sketch.">
+<link rel="stylesheet" href="https://snicker02.github.io/snicker-kit.css">
+<script src="https://snicker02.github.io/snicker-kit.js"></script>
+<link rel="stylesheet" href="css/style.css?v=1.2.1">
+<meta name="application-name" content="Kosmema">
+<script src="snicker-ui.js?v=1.2.1"></script>
+<!-- GoatCounter analytics (privacy-friendly, no cookies) -->
+<script data-goatcounter="https://snicker02.goatcounter.com/count"
+        async src="//gc.zgo.at/count.js"></script>
+</head>
+<body>
+
+<div class="km-stage" id="stage">
+  <canvas id="gl"></canvas>
+  <svg id="guides" class="km-guides" aria-hidden="true"></svg>
+  <div id="cursor" class="km-cursor" hidden></div>
+  <div id="hint" class="km-hint"></div>
+  <button id="recBadge" class="km-rec" type="button" hidden title="Stop recording">● REC <span id="recTime">0:00</span> · stop</button>
+  <footer class="km-credit">Created with help from Claude AI</footer>
+</div>
+
+<!-- driven by the kit's top bar -->
+<div hidden>
+  <button id="shelfBtn" type="button">Shelf</button>
+  <input type="file" id="file">
+</div>
+
+<noscript><p style="padding:30px;font:15px system-ui">Kosmema needs JavaScript and WebGL.</p></noscript>
+<script src="https://snicker02.github.io/shared/bridge.js"></script>
+<script type="module" src="main.js?v=1.2.1"></script>
+</body>
+</html>

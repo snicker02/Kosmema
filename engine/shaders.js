@@ -1,0 +1,361 @@
+// Kosmema — GLSL (WebGL1). Every stamp is one quad; its shape is a signed distance field evaluated per pixel,
+// so edges are anti-aliased analytically and outlines are |d| bands of any width.
+// MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
+
+export const STAMP_VS = `
+attribute vec2 a_pos;   // art pixels
+attribute vec2 a_loc;   // shape space (shape radius = 1)
+attribute vec4 a_col;   // rgb + alpha
+attribute vec4 a_shp;   // shape id, outline width (shape units), fill alpha, shape param
+attribute vec4 a_ex;    // pixels per shape unit, outline shade, aspect, sides / seed
+attribute vec4 a_dec;   // pinstripe count, pinstripe gap (shape units), metal sheen, unused
+uniform vec4 u_xf;      // clip = pos * xf.xy + xf.zw
+varying vec2 vL;
+varying vec4 vC;
+varying vec4 vS;
+varying vec4 vE;
+varying vec4 vD;
+void main() {
+  vL = a_loc; vC = a_col; vS = a_shp; vE = a_ex; vD = a_dec;
+  gl_Position = vec4(a_pos * u_xf.xy + u_xf.zw, 0.0, 1.0);
+}`;
+
+export const STAMP_FS = `
+precision highp float;
+varying vec2 vL;
+varying vec4 vC;
+varying vec4 vS;
+varying vec4 vE;
+varying vec4 vD;
+uniform float u_pxs;    // extra pixel scale (view zoom for the overlay, 1 for the art layer)
+const float PI = 3.14159265;
+
+float dot2(vec2 v) { return dot(v, v); }
+float ndot(vec2 a, vec2 b) { return a.x * b.x - a.y * b.y; }
+float sdSeg(vec2 p, vec2 a, vec2 b) {
+  vec2 pa = p - a, ba = b - a;
+  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+  return length(pa - ba * h);
+}
+float sdBox(vec2 p, vec2 b) { vec2 q = abs(p) - b; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0); }
+// regular polygon, circumradius 1, a vertex pointing along +x
+float sdNgon(vec2 p, float n) {
+  float an = PI / n;
+  float a = atan(p.y, p.x);
+  float bn = abs(mod(a + an, 2.0 * an) - an);
+  vec2 q = length(p) * vec2(cos(bn), sin(bn));
+  vec2 nn = vec2(cos(an), sin(an));
+  float d = sdSeg(q, vec2(1.0, 0.0), nn * cos(an));
+  return dot(q, nn) < cos(an) ? -d : d;
+}
+// star: n points of radius 1, inner radius ri, a point along +x
+float sdStar(vec2 p, float n, float ri) {
+  float an = PI / n;
+  float a = atan(p.y, p.x);
+  float bn = mod(a + an, 2.0 * an) - an;
+  vec2 q = length(p) * vec2(cos(bn), abs(sin(bn)));
+  vec2 A = vec2(1.0, 0.0), B = ri * vec2(cos(an), sin(an));
+  float d = sdSeg(q, A, B);
+  vec2 e = B - A;
+  float s = e.x * (q.y - A.y) - e.y * (q.x - A.x);   // > 0 on the inner side
+  return s > 0.0 ? -d : d;
+}
+float sdRhombus(vec2 p, vec2 b) {
+  p = abs(p);
+  float h = clamp(ndot(b - 2.0 * p, b) / dot(b, b), -1.0, 1.0);
+  float d = length(p - 0.5 * b * vec2(1.0 - h, 1.0 + h));
+  return d * sign(p.x * b.y + p.y * b.x - b.x * b.y);
+}
+float sdCross(vec2 p, vec2 b) {
+  p = abs(p); p = (p.y > p.x) ? p.yx : p.xy;
+  vec2 q = p - b;
+  float k = max(q.y, q.x);
+  vec2 w = (k > 0.0) ? q : vec2(b.y - p.x, -k);
+  return sign(k) * length(max(w, 0.0));
+}
+float sdHeart(vec2 p) {
+  p.x = abs(p.x);
+  if (p.y + p.x > 1.0) return sqrt(dot2(p - vec2(0.25, 0.75))) - sqrt(2.0) / 4.0;
+  return sqrt(min(dot2(p - vec2(0.0, 1.0)), dot2(p - 0.5 * max(p.x + p.y, 0.0)))) * sign(p.x - p.y);
+}
+float sdArc(vec2 p, vec2 sc, float ra, float rb) {
+  p.x = abs(p.x);
+  return ((sc.y * p.x > sc.x * p.y) ? length(p - sc * ra) : abs(length(p) - ra)) - rb;
+}
+float sdMoon(vec2 p, float d, float ra, float rb) {
+  p.y = abs(p.y);
+  float a = (ra * ra - rb * rb + d * d) / (2.0 * d);
+  float b = sqrt(max(ra * ra - a * a, 0.0));
+  if (d * (p.x * b - p.y * a) > d * d * max(b - p.y, 0.0)) return length(p - vec2(a, b));
+  return max(length(p) - ra, -(length(p - vec2(d, 0.0)) - rb));
+}
+float sdVesica(vec2 p, float r, float d) {
+  p = abs(p);
+  float b = sqrt(r * r - d * d);
+  return ((p.y - b) * d > p.x * b) ? length(p - vec2(0.0, b)) : length(p - vec2(-d, 0.0)) - r;
+}
+float sdUnevenCapsule(vec2 p, float r1, float r2, float h) {
+  p.x = abs(p.x);
+  float b = (r1 - r2) / h;
+  float a = sqrt(1.0 - b * b);
+  float k = dot(p, vec2(-b, a));
+  if (k < 0.0) return length(p) - r1;
+  if (k > a * h) return length(p - vec2(0.0, h)) - r2;
+  return dot(p, vec2(a, b)) - r1;
+}
+
+float sdTrapezoid(vec2 p, float r1, float r2, float he) {
+  vec2 k1 = vec2(r2, he), k2 = vec2(r2 - r1, 2.0 * he);
+  p.x = abs(p.x);
+  vec2 ca = vec2(p.x - min(p.x, (p.y < 0.0) ? r1 : r2), abs(p.y) - he);
+  vec2 cb = p - k1 + k2 * clamp(dot(k1 - p, k2) / dot2(k2), 0.0, 1.0);
+  float s = (cb.x < 0.0 && ca.y < 0.0) ? -1.0 : 1.0;
+  return s * sqrt(min(dot2(ca), dot2(cb)));
+}
+// stepped (setback) silhouette: n boxes standing on y = yb, each narrower and taller one ending higher
+float sdSteps(vec2 p, float n, float w0, float taper, float yb, float yt) {
+  float d = 1e5;
+  for (int i = 0; i < 8; i++) {
+    float fi = float(i);
+    if (fi >= n) break;
+    float w = w0 * (1.0 - taper * fi / n);
+    float top = yb - (yb - yt) * (fi + 1.0) / n;
+    float hh = 0.5 * (yb - top);
+    d = min(d, sdBox(p - vec2(0.0, yb - hh), vec2(w, hh)));
+  }
+  return d;
+}
+
+// Art Deco motifs (local y points down, so "up" is -y)
+float sdSunburst(vec2 p, float n, float k) {
+  vec2 q = p - vec2(0.0, 0.5);
+  float r = length(q);
+  float a = atan(-q.y, q.x);                 // 0..PI over the upper half
+  float st = PI / max(n, 3.0);
+  float ai = clamp((floor(a / st) + 0.5) * st, 0.5 * st, PI - 0.5 * st);
+  vec2 dir = vec2(cos(ai), -sin(ai));
+  float al = dot(q, dir), pe = abs(q.x * dir.y - q.y * dir.x);
+  float ray = length(vec2(pe, al - clamp(al, 0.36, 1.12))) - (0.025 + 0.05 * k) * (0.6 + al);
+  float sun = max(r - 0.27, q.y);
+  return max(min(ray, sun), q.y);
+}
+float sdFan(vec2 p, float n, float k) {
+  vec2 q = p - vec2(0.0, 0.5);
+  float r = length(q);
+  float rings = max(n, 2.0);
+  float sp = 1.1 / rings;
+  float t = r / sp;
+  float th = sp * (0.1 + 0.25 * k);
+  float d = abs(t - floor(t + 0.5)) * sp - th;
+  d = min(d, r - 0.5 * sp);                  // solid centre
+  float a = atan(-q.y, q.x);
+  float st = PI / (rings + 3.0);
+  float ai = floor(a / st + 0.5) * st;
+  d = min(d, max(r * abs(sin(a - ai)) - th * 0.6, max(q.y, r - 1.1)));   // ribs
+  d = max(d, r - 1.1 - th);
+  return max(d, q.y);
+}
+float sdChevrons(vec2 p, float n, float k) {
+  float m = max(n, 2.0);
+  float v = p.y - 0.75 * abs(p.x);           // apex up
+  float sp = 1.5 / m;
+  float t = (v + 1.05) / sp;
+  float fill = 0.3 + 0.45 * k;
+  float d = (abs(fract(t) - 0.5) - 0.5 * fill) * sp * 0.8;
+  d = max(d, abs(p.x) - 0.92);
+  return max(d, abs(v + 1.05 - 0.5 * m * sp) - 0.5 * m * sp);
+}
+float sdFountain(vec2 p, float n, float k) {
+  vec2 q = vec2(abs(p.x), p.y);
+  float th = 0.03 + 0.05 * k;
+  float d = sdBox(p - vec2(0.0, 0.8), vec2(0.6, 0.12));            // basin
+  d = min(d, sdSeg(p, vec2(0.0, 0.65), vec2(0.0, -0.95)) - th * 1.3);  // centre jet
+  float m = max(n, 2.0);
+  for (int i = 1; i < 8; i++) {
+    float fi = float(i);
+    if (fi > m) break;
+    float rx = 0.45 * fi / m;                     // jets land further out ...
+    float ry = 1.5 * (1.0 - 0.5 * fi / m);         // ... and the inner ones rise higher
+    float sc = rx / ry;                             // ellipse rx × ry as a squashed circle
+    vec2 e = vec2(q.x - rx, (q.y - 0.65) * sc);
+    float le = max(length(e), 1e-4);
+    float gm = length(vec2(e.x, e.y * sc)) / le;    // gradient length, for a true-ish distance
+    float arc = abs(le - rx) / max(gm, 1e-3) - th;
+    if (q.y > 0.65) arc = max(arc, q.y - 0.65);
+    d = min(d, arc);
+  }
+  return d;
+}
+float sdBolt(vec2 p, float k) {
+  float th = 0.1 + 0.14 * k;
+  float d = sdSeg(p, vec2(0.35, -0.95), vec2(-0.22, -0.08));
+  d = min(d, sdSeg(p, vec2(-0.22, -0.08), vec2(0.22, 0.02)));
+  d = min(d, sdSeg(p, vec2(0.22, 0.02), vec2(-0.35, 0.95)));
+  return d - th;
+}
+float sdColumn(vec2 p, float n, float k) {
+  float body = sdBox(p, vec2(0.36, 0.82));
+  float w = 0.72 / max(n, 2.0);
+  float gx = abs(mod(p.x + 0.36, w) - 0.5 * w) - w * (0.12 + 0.18 * k);
+  float groove = max(gx, abs(p.y) - 0.68);
+  float d = max(body, -groove);
+  d = min(d, sdBox(p - vec2(0.0, -0.88), vec2(0.5, 0.08)));
+  d = min(d, sdBox(p - vec2(0.0, 0.88), vec2(0.5, 0.08)));
+  return d;
+}
+float sdLattice(vec2 p, float n, float k) {
+  float outer = sdRhombus(p, vec2(0.95, 0.95));
+  float s = max(n, 2.0) * 0.7;
+  float u = (p.x + p.y) * s, v = (p.x - p.y) * s;
+  float th = 0.04 + 0.08 * k;
+  float lines = min(abs(fract(u) - 0.5), abs(fract(v) - 0.5)) / s * 0.707 - th;
+  return min(max(lines, outer), abs(outer) - th);
+}
+
+// id: 0 circle 1 square 2 rounded 3 polygon 4 star 5 sparkle 6 diamond 7 cross 8 heart 9 dome 10 arc 11 moon
+//     12 leaf 13 flower 14 gear 15 spiral 16 dash 17 chevron 18 asterisk 19 drop 20 blob
+//     Art Deco: 21 sunburst 22 fan 23 ziggurat 24 stepped arch 25 chevron stack 26 fountain 27 bolt 28 column
+//     29 lattice 31 keystone; 30 segment
+float shapeSD(float id, vec2 p, float k, float n) {
+  if (id < 0.5) return length(p) - 1.0;
+  if (id < 1.5) return sdBox(p, vec2(0.8));
+  if (id < 2.5) { float rr = 0.05 + 0.75 * k; return sdBox(p, vec2(0.8 - rr)) - rr; }
+  if (id < 3.5) return sdNgon(p, max(n, 3.0));
+  if (id < 4.5) return sdStar(p, max(n, 3.0), 0.85 - 0.7 * k);
+  if (id < 5.5) return sdStar(p, 4.0, 0.32 - 0.22 * k);
+  if (id < 6.5) return sdRhombus(p, vec2(1.0, 0.45 + 0.5 * k));
+  if (id < 7.5) return sdCross(p, vec2(0.95, 0.12 + 0.4 * k));
+  if (id < 8.5) { vec2 q = vec2(p.x, -p.y) / 1.6 + vec2(0.0, 0.55); return sdHeart(q) * 1.6; }
+  if (id < 9.5) { vec2 q = p - vec2(0.0, 0.45); return max(length(q) - 1.0, q.y); }
+  if (id < 10.5) { float ap = PI * (0.2 + 0.75 * k); return sdArc(vec2(p.x, -p.y), vec2(sin(ap), cos(ap)), 0.8, 0.16); }
+  if (id < 11.5) return sdMoon(p, 0.15 + 0.7 * k, 1.0, 0.92);
+  if (id < 12.5) return sdVesica(p.yx, 1.0, 0.25 + 0.6 * k);
+  if (id < 13.5) {
+    float a = atan(p.y, p.x), depth = 0.15 + 0.6 * k;
+    float rr = 1.0 - depth * (0.5 - 0.5 * cos(max(n, 2.0) * a));
+    return (length(p) - rr) * 0.75;
+  }
+  if (id < 14.5) {
+    float a = atan(p.y, p.x), l = length(p);
+    float rr = 0.8 + 0.16 * clamp(cos(max(n, 4.0) * a) * 3.0, -1.0, 1.0);
+    return max((l - rr) * 0.8, -(l - 0.4 * k));
+  }
+  if (id < 15.5) {
+    float T = 1.0 + 3.0 * k, l = length(p);
+    float th = atan(p.y, p.x); if (th < 0.0) th += 2.0 * PI;
+    float sp = 1.0 / T;
+    float t = (l - sp * th / (2.0 * PI)) / sp;
+    float d = abs(fract(t + 0.5) - 0.5) * sp - 0.22 * sp;
+    return max(d, l - 1.0);
+  }
+  if (id < 16.5) { float h = 0.1 + 0.35 * k; vec2 q = vec2(max(abs(p.x) - (1.0 - h), 0.0), p.y); return length(q) - h; }
+  if (id < 17.5) {
+    float th = 0.1 + 0.25 * k;
+    return min(sdSeg(p, vec2(-0.75, -0.55), vec2(0.45, 0.0)), sdSeg(p, vec2(-0.75, 0.55), vec2(0.45, 0.0))) - th;
+  }
+  if (id < 18.5) {
+    float an = PI / max(n, 1.0);
+    float a = atan(p.y, p.x);
+    float bn = mod(a + an, 2.0 * an) - an;
+    vec2 q = length(p) * vec2(cos(bn), sin(bn));
+    float th = 0.06 + 0.2 * k;
+    return length(vec2(q.x - clamp(q.x, 0.0, 1.0 - th), q.y)) - th;
+  }
+  if (id < 19.5) return sdUnevenCapsule(vec2(p.y, 0.42 - p.x), 0.55, 0.04 + 0.15 * k, 1.3);
+  if (id < 20.5) {
+    float a = atan(p.y, p.x), s = n;
+    float w = 0.05 + 0.25 * k;
+    float rr = 0.78 + w * (sin(3.0 * a + s * 6.2831) * 0.6 + sin(5.0 * a + s * 17.3) * 0.3 + sin(2.0 * a + s * 29.1) * 0.4);
+    return (length(p) - rr) * 0.8;
+  }
+  if (id < 21.5) return sdSunburst(p, n, k);
+  if (id < 22.5) return sdFan(p, n, k);
+  if (id < 23.5) return sdSteps(p, max(n, 2.0), 0.95, 0.5 + 0.4 * k, 0.95, -0.95);
+  if (id < 24.5) {
+    float o = sdSteps(p, max(n, 2.0), 0.85, 0.45 + 0.3 * k, 0.95, -0.95);
+    vec2 q = (p - vec2(0.0, 0.95)) / 0.6 + vec2(0.0, 0.95);
+    return max(o, -sdSteps(q, max(n, 2.0), 0.85, 0.45 + 0.3 * k, 0.95, -0.95) * 0.6);
+  }
+  if (id < 25.5) return sdChevrons(p, n, k);
+  if (id < 26.5) return sdFountain(p, n, k);
+  if (id < 27.5) return sdBolt(p, k);
+  if (id < 28.5) return sdColumn(p, n, k);
+  if (id < 29.5) return sdLattice(p, n, k);
+  if (id > 30.5) return sdTrapezoid(vec2(p.x, -p.y), 0.42, 0.42 + 0.2 + 0.25 * k, 0.9);
+  // segment (capsule) along x: half-length k in shape units, radius 1
+  vec2 q = vec2(max(abs(p.x) - k, 0.0), p.y);
+  return length(q) - 1.0;
+}
+
+void main() {
+  float px = vE.x * u_pxs;
+  float id = vS.x, wl = vS.y, fa = vS.z, k = vS.w;
+  float asp = vE.z;
+  vec2 p = vL;
+  float dsc = 1.0;
+  if (abs(asp - 1.0) > 0.001) { p.x /= asp; dsc = min(asp, 1.0); }
+  float d = shapeSD(id, p, k, vE.w) * dsc;
+  float fc = clamp(0.5 - d * px, 0.0, 1.0) * fa;
+  float oc = 0.0;
+  if (wl > 0.0) {   // one outline, or up to 4 parallel pinstripes stepping inward
+    for (int i = 0; i < 4; i++) {
+      float fi = float(i);
+      if (fi >= max(vD.x, 1.0)) break;
+      oc = max(oc, clamp(0.5 - (abs(d + fi * vD.y) - 0.5 * wl) * px, 0.0, 1.0));
+    }
+  }
+  float a = oc + fc * (1.0 - oc);
+  if (a <= 0.0) discard;
+  vec3 col = vC.rgb;
+  if (vD.z > 0.0) {   // metal: a soft vertical sheen with one bright band, in the shape's own frame
+    float t = vL.y;
+    float sheen = 0.62 + 0.38 * cos(t * 2.4 + 0.9);
+    float spec = pow(max(0.0, cos((t + 0.35) * 4.0)), 12.0) * 0.55;
+    col = mix(col, min(col * (0.35 + 0.9 * sheen) + spec, 1.0), vD.z);
+  }
+  vec3 pm = col * vE.y * oc + col * fc * (1.0 - oc);
+  gl_FragColor = vec4(pm, a) * vC.a;
+}`;
+
+// full-screen composite: paper colour, photo, art layer (premultiplied), pasteboard around it
+export const VIEW_VS = `
+attribute vec2 a_pos;
+void main() { gl_Position = vec4(a_pos, 0.0, 1.0); }`;
+
+export const VIEW_FS = `
+precision highp float;
+uniform sampler2D u_art;
+uniform sampler2D u_photo;
+uniform vec2 u_res;      // art size in pixels
+uniform vec3 u_off;      // screen offset (x, y) and zoom
+uniform float u_ch;      // screen: target height; render target: 0
+uniform float u_yflip;   // screen: -1 (y down); render target: 1 (row 0 = top of the art)
+uniform vec3 u_bg;
+uniform float u_pa;      // photo opacity
+uniform vec4 u_pm;       // photo uv = uv * pm.xy + pm.zw
+uniform float u_hasPhoto;
+uniform vec3 u_paste;
+uniform float u_artOn;
+void main() {
+  vec2 s = vec2(gl_FragCoord.x, u_ch + u_yflip * gl_FragCoord.y);
+  vec2 a = (s - u_off.xy) / u_off.z;
+  vec2 uv = a / u_res;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) {
+    vec2 dd = max(max(-a, a - u_res), 0.0) * u_off.z;
+    float sh = exp(-length(dd) / 12.0) * 0.45;
+    gl_FragColor = vec4(u_paste * (1.0 - sh), 1.0);
+    return;
+  }
+  vec3 c = u_bg;
+  if (u_hasPhoto > 0.5 && u_pa > 0.0) c = mix(c, texture2D(u_photo, uv * u_pm.xy + u_pm.zw).rgb, u_pa);
+  if (u_artOn > 0.5) {
+    vec4 t;
+    if (u_off.z < 0.9) {
+      vec2 o = (0.3 / u_off.z) / u_res;
+      t = 0.25 * (texture2D(u_art, uv + vec2(o.x, o.y)) + texture2D(u_art, uv + vec2(-o.x, o.y)) +
+                  texture2D(u_art, uv + vec2(o.x, -o.y)) + texture2D(u_art, uv + vec2(-o.x, -o.y)));
+    } else t = texture2D(u_art, uv);
+    c = c * (1.0 - t.a) + t.rgb;
+  }
+  gl_FragColor = vec4(min(c, 1.0), 1.0);
+}`;

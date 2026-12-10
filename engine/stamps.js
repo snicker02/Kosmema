@@ -1,0 +1,321 @@
+// Kosmema — turns a stroke (points + the settings it was drawn with + a seed) into stamps.
+// Everything is deterministic: the same stroke always gives the same stamps, so strokes can be
+// re-rendered at any size, replayed, or re-coloured from a different photo.
+// Stroke extras: origin (echo rays start there), ci (swatch index for 'next' colour), poly / closed.
+// Units: "su" = fraction of the canvas's short side; x runs 0..ax, y 0..ay.
+// MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
+import { mulberry32, hexRgb, rgbHsl, hslRgb, clamp, SHAPE_ID } from './util.js';
+
+const TAU = Math.PI * 2;
+const MAX_PER_SEGMENT = 4000;
+
+function symmetry(s, ax, ay) {
+  const cx = s.symCx * ax, cy = s.symCy * ay;
+  const T = (th, m) => ({ c: Math.cos(th), s: Math.sin(th), th, m });
+  const n = Math.max(1, Math.round(s.symN || 1));
+  let list;
+  switch (s.sym) {
+    case 'mirrorX': list = [T(0, false), T(0, true)]; break;
+    case 'mirrorY': list = [T(0, false), T(Math.PI, true)]; break;
+    case 'quad': list = [T(0, false), T(0, true), T(Math.PI, true), T(Math.PI, false)]; break;
+    case 'radial': list = []; for (let k = 0; k < n; k++) list.push(T(TAU * k / n, false)); break;
+    case 'kaleido': list = []; for (let k = 0; k < n; k++) { list.push(T(TAU * k / n, false)); list.push(T(TAU * k / n, true)); } break;
+    default: list = [T(0, false)];
+  }
+  return { cx, cy, list };
+}
+
+// rectangle outline with two-step (setback) corners, as a closed list of points
+function steppedRect(x0, y0, x1, y1, c) {
+  const c1 = c, c2 = c / 2;
+  const corner = (cx, cy, sx, sy) => [[cx, cy + sy * c1], [cx + sx * c2, cy + sy * c1], [cx + sx * c2, cy + sy * c2], [cx + sx * c1, cy + sy * c2], [cx + sx * c1, cy]];
+  return [].concat(corner(x0, y0, 1, 1), corner(x1, y0, -1, 1).reverse(), corner(x1, y1, -1, -1), corner(x0, y1, 1, -1).reverse());
+}
+
+export class StrokeGen {
+  constructor(stroke, env) {
+    this.st = stroke;
+    this.s = stroke.s;
+    this.env = env;
+    this.rng = mulberry32(stroke.seed);
+    this.erase = stroke.tool === 'erase';
+    this.i = 0;
+    this.prev = null;
+    this.acc = 0;
+    this.dist = 0;
+    this.speed = 0;
+    this.dir = 0;
+    this.centers = [];
+    this.first = null;
+    this.vi = 0;
+    this.fz = null;
+    this.origin = stroke.origin ? [stroke.origin[0] * env.ax, stroke.origin[1] * env.ay] : null;
+    this.cells = new Set();
+    const s = this.s;
+    this.path = stroke.poly ? 'poly' : s.path;
+    this.shapeId = SHAPE_ID[s.shape] != null ? SHAPE_ID[s.shape] : 0;
+    this.sym = symmetry(s, env.ax, env.ay);
+    this.col0 = hexRgb(s.color);
+    this.hsl0 = rgbHsl(this.col0);
+    this.sw = [s.s1, s.s2, s.s3, s.s4, s.s5].map(hexRgb);
+    this.lut = s.cmode === 'gradient' ? env.gradLut(s.grad) : null;
+  }
+
+  count() { return this.st.pts.length >> 2; }
+  done() { return this.i >= this.count(); }
+  all() { return this.feed(this.count()); }
+  feed(upto) {
+    const out = { segs: [], shapes: [] };
+    upto = Math.min(upto, this.count());
+    while (this.i < upto) this._point(this.i++, out);
+    return out.segs.length ? out.segs.concat(out.shapes) : out.shapes;
+  }
+
+  _point(i, out) {
+    const P = this.st.pts, env = this.env;
+    let x = P[i * 4] * env.ax, y = P[i * 4 + 1] * env.ay;
+    const t = P[i * 4 + 2], pr = P[i * 4 + 3];
+    if (this.path === 'poly') {
+      this.vi = i;
+      if (this.prev) {
+        const dx = x - this.prev[0], dy = y - this.prev[1];
+        if (dx || dy) this.dir = Math.atan2(dy, dx);
+        this.dist += Math.hypot(dx, dy);
+      }
+      const closing = this.st.closed && i === this.count() - 1 && i > 0;
+      this._stamp(x, y, pr, this.dist, out, closing);
+      this.prev = [x, y, t];
+      return;
+    }
+    if (this.path === 'frame') {   // a stepped Deco frame from the first point to the last; made once, at the end
+      if (i === this.count() - 1) this._frame(out);
+      return;
+    }
+    if (this.path === 'frieze') {  // a straight band: locked to the first clear direction, forward only
+      if (!this.fz) this.fz = { x0: x, y0: y, axis: null, sign: 1, far: 0 };
+      else {
+        const F = this.fz;
+        if (!F.axis) {
+          const dx = x - F.x0, dy = y - F.y0;
+          if (Math.hypot(dx, dy) < 0.02) return;   // wait for a clear direction
+          F.axis = Math.abs(dx) >= Math.abs(dy) ? 'h' : 'v';
+          F.sign = (F.axis === 'h' ? dx : dy) >= 0 ? 1 : -1;
+        }
+        const sd = (F.axis === 'h' ? x - F.x0 : y - F.y0) * F.sign;
+        if (sd <= F.far) return;
+        F.far = sd;
+        if (F.axis === 'h') { x = F.x0 + sd * F.sign; y = F.y0; } else { y = F.y0 + sd * F.sign; x = F.x0; }
+      }
+    }
+    if (!this.prev) {
+      this.prev = [x, y, t];
+      this._stamp(x, y, pr, 0, out, false);
+      return;
+    }
+    const px = this.prev[0], py = this.prev[1];
+    const dx = x - px, dy = y - py, d = Math.hypot(dx, dy);
+    const dt = Math.max(1, t - this.prev[2]);
+    const v = d / (dt / 1000);
+    this.speed = this.speed ? this.speed * 0.7 + v * 0.3 : v;
+    this.prev = [x, y, t];
+    if (d < 1e-7) return;
+    this.dir = Math.atan2(dy, dx);
+    const s = this.s;
+    const spd01 = 1 - Math.exp(-this.speed / 1.2);
+    const diam = (s.size / 100) * Math.pow(2, s.spdSize * (2 * spd01 - 1));
+    const gap = Math.max(0.0008, (s.spacing / 100) * diam);
+    let along = gap - this.acc, n = 0;
+    while (along <= d && n < MAX_PER_SEGMENT) {
+      const f = along / d;
+      this._stamp(px + dx * f, py + dy * f, pr, this.dist + along, out, false);
+      along += gap; n++;
+    }
+    if (n >= MAX_PER_SEGMENT) along = d + gap;
+    this.acc = d - (along - gap);
+    this.dist += d;
+  }
+
+  _base(r, dist, alpha) {
+    const s = this.s, R = this.rng;
+    return {
+      dist, r,
+      hj: s.hueJit ? (R() * 2 - 1) * s.hueJit : 0,
+      lj: s.litJit ? (R() * 2 - 1) * s.litJit : 0,
+      sw: Math.floor(R() * 5),
+      a: clamp(alpha, 0, 1)
+    };
+  }
+
+  _stamp(x, y, pr, dist, out, noShape) {
+    const s = this.s, R = this.rng;
+    const spd01 = 1 - Math.exp(-this.speed / 1.2);
+    const sm = (k) => (k ? Math.pow(2, k * (2 * spd01 - 1)) : 1);
+    let r = (s.size / 200) * sm(s.spdSize);
+    if (s.sizeJit) r *= Math.max(0.05, 1 + s.sizeJit * (R() * 2 - 1));
+    if (s.pressure && pr > 0 && pr !== 0.5) r *= 0.25 + 1.5 * pr;
+    let rot = (s.angle * Math.PI) / 180;
+    if (s.follow) rot += this.dir;
+    if (s.randAngle) rot += R() * TAU;
+    else if (s.angleJit) rot += s.angleJit * (R() * 2 - 1) * Math.PI;
+    if (s.scatter) {
+      const a = R() * TAU, m = Math.sqrt(R()) * s.scatter * (s.size / 100);
+      x += Math.cos(a) * m; y += Math.sin(a) * m;
+    }
+    if (s.grid) {
+      const c = Math.max(0.002, s.gridSize / 100);
+      const gx = Math.floor(x / c), gy = Math.floor(y / c);
+      x = (gx + 0.5) * c; y = (gy + 0.5) * c;
+      if (s.onePerCell) {
+        const key = gx + ',' + gy;
+        if (this.cells.has(key)) return;
+        this.cells.add(key);
+      }
+    }
+    const base = this._base(r, dist, s.opacity * Math.min(1, sm(s.spdAlpha)));
+    const wm = sm(s.spdWidth);
+    const lw = (Math.max(0, s.lineW) / 1000) * wm;
+
+    // connecting lines, in base space
+    const segs = [];
+    const last = this.centers.length ? this.centers[this.centers.length - 1] : null;
+    const path = this.path === 'poly' ? 'chain' : this.path;
+    if (lw > 0) {
+      if (path === 'chain' && last) segs.push([last[0], last[1], x, y, 1]);
+      else if (path === 'rays' && this.first) segs.push([this.first[0], this.first[1], x, y, 1]);
+      else if (path === 'echo') { const o = this.origin || this.first; if (o) segs.push([o[0], o[1], x, y, 1]); }
+      else if (path === 'speed' && last) {   // Streamline Moderne speed lines: parallel strands
+        const dx = x - last[0], dy = y - last[1], L = Math.hypot(dx, dy) || 1;
+        const nx = -dy / L, ny = dx / L, m = Math.max(1, Math.round(s.stripes || 1));
+        const g = Math.max(lw * 2.5, (s.size / 100) * 0.3) * (s.stripeGap || 1);
+        for (let k = 0; k < m; k++) {
+          const o = (k - (m - 1) / 2) * g;
+          segs.push([last[0] + nx * o, last[1] + ny * o, x + nx * o, y + ny * o, 1]);
+        }
+      } else if (path === 'web' || path === 'fur') {
+        const reach = s.reach / 100, r2 = reach * reach, C = this.centers;
+        const from = Math.max(0, C.length - 400);
+        for (let k = C.length - 1; k >= from; k--) {
+          const q = C[k], ex = q[0] - x, ey = q[1] - y, dd = ex * ex + ey * ey;
+          if (dd > r2 || dd < 1e-10) continue;
+          if (R() >= s.density) continue;
+          if (path === 'web') segs.push([q[0], q[1], x, y, 0.45]);
+          else segs.push([x + ex * 0.65, y + ey * 0.65, x - ex * 0.35, y - ey * 0.35, 0.4]);
+        }
+      }
+    }
+    this.centers.push([x, y]);
+    if (this.centers.length > 1200) this.centers.splice(0, 400);
+    if (!this.first) this.first = [x, y];
+    const shapes = noShape || this.shapeId < 0 ? [] : [[x, y, r, rot]];
+    this._emit(segs, shapes, base, lw, wm, out, 0);
+  }
+
+  // stepped Deco frame: nested setback rectangles (one per Copy) with the shape as corner and centre ornaments
+  _frame(out) {
+    const P = this.st.pts, n = this.count(), env = this.env, s = this.s;
+    let x0 = P[0] * env.ax, y0 = P[1] * env.ay, x1 = P[(n - 1) * 4] * env.ax, y1 = P[(n - 1) * 4 + 1] * env.ay;
+    if (x1 < x0) [x0, x1] = [x1, x0];
+    if (y1 < y0) [y0, y1] = [y1, y0];
+    if (x1 - x0 < 0.01 || y1 - y0 < 0.01) return;
+    const r = s.size / 200;
+    const base = this._base(r, 0, s.opacity);
+    const lw = Math.max(0.0005, Math.max(0, s.lineW) / 1000);
+    const c = Math.min(Math.max(r * 1.2, 0.01), (x1 - x0) / 3, (y1 - y0) / 3);
+    const gapF = Math.max(lw * 3, 0.006) * (s.stripeGap || 1.5);
+    const segs = [];
+    const frames = Math.max(1, Math.round(s.count));
+    for (let f = 0; f < frames; f++) {
+      const ins = f * gapF;
+      const a0 = x0 + ins, b0 = y0 + ins, a1 = x1 - ins, b1 = y1 - ins;
+      const cf = Math.max(c - ins * 0.5, c * 0.4);
+      if (a1 - a0 < cf * 2 || b1 - b0 < cf * 2) break;
+      const pts = steppedRect(a0, b0, a1, b1, cf);
+      for (let k = 0; k < pts.length; k++) {
+        const A = pts[k], B = pts[(k + 1) % pts.length];
+        segs.push([A[0], A[1], B[0], B[1], 1]);
+      }
+    }
+    const shapes = [];
+    if (this.shapeId >= 0) {
+      const q = Math.PI / 4;
+      shapes.push([x0, y0, r, -q], [x1, y0, r, q], [x1, y1, r, 3 * q], [x0, y1, r, -3 * q]);
+      shapes.push([(x0 + x1) / 2, y0, r * 1.4, 0], [(x0 + x1) / 2, y1, r * 1.4, Math.PI]);
+    }
+    this._emit(segs, shapes, base, lw, 1, out, 1);   // Copies made the nested frames; ornaments get one copy each
+  }
+
+  // lines + shapes in base space -> stamps, through the symmetry copies
+  _emit(segs, shapes, base, lw, wm, out, copiesOverride) {
+    const s = this.s, sym = this.sym;
+    const n = copiesOverride || Math.max(1, Math.round(s.count));
+    const lift = s.stackY || 0;
+    for (const T of sym.list) {
+      const tp = (px, py) => {
+        let dx = px - sym.cx;
+        const dy = py - sym.cy;
+        if (T.m) dx = -dx;
+        return [sym.cx + dx * T.c - dy * T.s, sym.cy + dx * T.s + dy * T.c];
+      };
+      for (const g of segs) {
+        const a = tp(g[0], g[1]), b = tp(g[2], g[3]);
+        const col = this._color(base, 0, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0);
+        out.segs.push({ k: 1, x: a[0], y: a[1], x2: b[0], y2: b[1], w: lw, col, a: base.a * g[4] });
+      }
+      for (const sh of shapes) {
+        const x = sh[0], y = sh[1], r = sh[2], rot = sh[3];
+        const ux = Math.sin(rot), uy = -Math.cos(rot);     // the shape's "up"
+        let off = 0;
+        for (let j = 0; j < n; j++) {
+          const rj = r * Math.pow(s.nest, j);
+          if (j > 0) off += lift * 0.8 * r * (Math.pow(s.nest, j - 1) + Math.pow(s.nest, j));   // tiered stack
+          const c = tp(x + ux * off, y + uy * off);
+          let rj0 = rot + (j * s.twist * Math.PI) / 180;
+          if (T.m) rj0 = -rj0;   // M·R(θ) = R(−θ)·M, and the flip supplies the M
+          out.shapes.push({
+            k: 0, x: c[0], y: c[1], r: rj, rot: rj0 + T.th, id: this.shapeId,
+            sides: this.shapeId === 20 ? this.rng() : s.sides, sp: s.sp, asp: s.aspect,
+            wl: (s.outline / 1000) * wm, fa: s.fill ? s.fillA : 0, shade: s.shade,
+            stripes: Math.max(1, Math.round(s.stripes || 1)), gap: s.stripeGap || 0, metal: s.metal || 0,
+            col: this._color(base, j, c[0], c[1], rj), a: base.a, flip: T.m
+          });
+        }
+      }
+    }
+  }
+
+  _color(base, j, x, y, r) {
+    if (this.erase) return [1, 1, 1];
+    const s = this.s;
+    let c;
+    switch (s.cmode) {
+      case 'swatch': c = this.sw[(base.sw + j) % 5]; break;
+      case 'next': c = this.sw[((this.st.ci | 0) + this.vi + j) % 5]; break;   // Deco Sketch's Color Cycle: next swatch per stroke / polyline side
+      case 'cycle': c = hslRgb([this.hsl0[0] + s.cycle * base.dist + j * 0.07, Math.max(this.hsl0[1], 0.35), clamp(this.hsl0[2], 0.25, 0.75)]); break;
+      case 'gradient': {
+        const L = Math.max(0.01, s.gradLen / 100);
+        let t = base.dist / L + j * 0.12;
+        t = t % 2; if (t > 1) t = 2 - t;
+        const k = Math.min(255, Math.floor(t * 255)) * 4, lut = this.lut;
+        c = [lut[k] / 255, lut[k + 1] / 255, lut[k + 2] / 255];
+        break;
+      }
+      case 'photo': c = this.env.samplePhoto ? this.env.samplePhoto(x, y, s.sample === 'area' ? r : 0) : this.col0; break;
+      default: c = this.col0;
+    }
+    if (base.hj || base.lj) {
+      const h = rgbHsl(c);
+      c = hslRgb([h[0] + base.hj * 0.5, h[1], clamp(h[2] + base.lj * 0.5, 0, 1)]);
+    }
+    return c;
+  }
+}
+
+// the settings a stroke keeps (everything that shapes its stamps)
+export const STROKE_KEYS = [
+  'shape', 'path', 'spacing', 'count', 'nest', 'twist', 'stackY', 'aspect', 'sides', 'sp',
+  'size', 'sizeJit', 'outline', 'stripes', 'stripeGap', 'lineW', 'fill', 'fillA', 'shade', 'metal',
+  'angle', 'angleJit', 'randAngle', 'follow',
+  'scatter', 'grid', 'gridSize', 'onePerCell', 'spdSize', 'spdWidth', 'spdAlpha', 'pressure', 'opacity',
+  'reach', 'density', 'blend', 'cmode', 'color', 's1', 's2', 's3', 's4', 's5', 'cycle', 'grad', 'gradLen',
+  'hueJit', 'litJit', 'sample', 'sym', 'symN', 'symCx', 'symCy'
+];

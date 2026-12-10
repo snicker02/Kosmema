@@ -1,0 +1,930 @@
+// Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
+// A spiritual successor to Deco Sketch. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
+// MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
+import { Renderer } from './engine/gl.js?v=1.2.1';
+import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=1.2.1';
+import { Photo, decodeImage } from './engine/photo.js?v=1.2.1';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=1.2.1';
+import { sections, RANDOM_SECTIONS } from './engine/params.js?v=1.2.1';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=1.2.1';
+import { hexRgb, rgbHex, hslRgb, clamp } from './engine/util.js?v=1.2.1';
+
+const APP = 'Kosmema', VERSION = '1.2.1';
+const $ = (id) => document.getElementById(id);
+const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
+const fileIn = $('file'), recBadge = $('recBadge'), recTime = $('recTime');
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(APP + '.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(APP + '.' + k, JSON.stringify(v)); } catch (e) { /* full or blocked */ } }
+};
+
+if (!window.SnickerKit) {
+  document.body.insertAdjacentHTML('afterbegin', '<p style="padding:30px;font:15px system-ui;color:#ddd;background:#111;margin:0">The shared controls (snicker-kit.js) did not load from snicker02.github.io.</p>');
+  throw new Error('snicker-kit missing');
+}
+
+let R;
+try { R = new Renderer(cv); } catch (e) {
+  hintEl.textContent = 'Kosmema needs WebGL: ' + e.message;
+  hintEl.classList.add('err');
+  throw e;
+}
+
+// ───────────────────────── document state ─────────────────────────
+const doc = { W: 2048, H: 2048, strokes: [] };
+let photo = null;
+let undoSt = [], redoSt = [];
+let tool = 'draw';
+let curPoly = null;          // open polyline stroke
+let echoBreak = 0;           // echo rays only reach back to strokes from this index on (New line)
+let colorIdx = 0;            // 'Next swatch' colour mode: swatch of the next stroke
+let dirty = false;
+let loading = false;
+let kit = null;
+const view = { ox: 0, oy: 0, z: 1, fitted: true };
+const dpr = () => Math.min(window.devicePixelRatio || 1, 2.5);
+
+const gradCache = new Map();
+function gradLut(v) {
+  const key = JSON.stringify(v || null);
+  let l = gradCache.get(key);
+  if (!l) {
+    if (v && v.stops && v.stops.length) l = SnickerKit.gradLut(v, 256);
+    else { l = new Uint8ClampedArray(1024); for (let i = 0; i < 256; i++) { const c = hslRgb([i / 256, 0.8, 0.55]); l[i * 4] = c[0] * 255; l[i * 4 + 1] = c[1] * 255; l[i * 4 + 2] = c[2] * 255; l[i * 4 + 3] = 255; } }
+    if (gradCache.size > 40) gradCache.clear();
+    gradCache.set(key, l);
+  }
+  return l;
+}
+function env(W = doc.W, H = doc.H) {
+  const S = Math.min(W, H), ax = W / S, ay = H / S;
+  return {
+    S, ax, ay, gradLut,
+    samplePhoto: photo ? (x, y, r) => photo.sample(x / ax, y / ay, r / ax) : null
+  };
+}
+const blendOf = (st) => (st.tool === 'erase' ? 'erase' : st.s.blend || 'normal');
+function snapshot() {
+  const s = {};
+  for (const k of STROKE_KEYS) { const v = kit.values[k]; s[k] = v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v; }
+  return s;
+}
+
+// ───────────────────────── canvas + rendering ─────────────────────────
+const SHAPE_ASPECT = { square: 1, portrait: 3 / 4, landscape: 4 / 3, wide: 16 / 9, tall: 9 / 16 };
+function canvasAspect() {
+  const sh = kit.get('canvasShape');
+  if (sh === 'photo') return photo ? photo.aspect : 1;
+  return SHAPE_ASPECT[sh] || 1;
+}
+function rebuildCanvas() {
+  const A = canvasAspect();
+  const L = Math.min(+kit.get('canvasRes') || 2048, R.maxSize);
+  let W, H;
+  if (A >= 1) { W = L; H = Math.max(16, Math.round(L / A)); } else { H = L; W = Math.max(16, Math.round(L * A)); }
+  doc.W = W; doc.H = H;
+  try { R.setArtSize(W, H); } catch (e) {
+    kit.toast(e.message + ' Using 2048.');
+    const k = 2048 / Math.max(W, H); doc.W = W = Math.round(W * k); doc.H = H = Math.round(H * k); R.setArtSize(W, H);
+  }
+  if (photo) photo.fit(W / H);
+  renderAll();
+  fitView();
+  updateGuides();
+}
+function renderAll() {
+  R.clear(R.art);
+  const e = env();
+  for (const st of doc.strokes) R.drawStamps(new StrokeGen(st, e).all(), e.S, blendOf(st));
+  requestDraw();
+}
+function compositeOpts(forExport) {
+  return {
+    bg: hexRgb(kit.get('bg')),
+    photoA: photo ? (forExport ? kit.get('photoExp') : kit.get('photoA')) : 0,
+    pm: photo ? photo.pm : [1, 1, 0, 0],
+    paste: [0.16, 0.16, 0.175]
+  };
+}
+
+let drawQueued = false, preview = null;
+function requestDraw() { if (!drawQueued) { drawQueued = true; requestAnimationFrame(drawNow); } }
+function drawNow() {
+  drawQueued = false;
+  if (R.lost) return;
+  const o = compositeOpts(false);
+  o.off = [view.ox, view.oy, view.z];
+  R.composite(null, cv.width, cv.height, o);
+  if (preview && preview.length) R.overlay(preview, Math.min(doc.W, doc.H), view);
+  if (liveRec) captureFrame();
+}
+
+// ───────────────────────── view: fit, zoom, pan ─────────────────────────
+function fitView() {
+  const cw = cv.width, ch = cv.height;
+  if (!cw || !ch) return;
+  const m = (document.body.classList.contains('tabbed') ? 8 : 28) * dpr();
+  view.z = Math.max(0.01, Math.min((cw - 2 * m) / doc.W, (ch - 2 * m) / doc.H));
+  view.ox = (cw - doc.W * view.z) / 2;
+  view.oy = (ch - doc.H * view.z) / 2;
+  view.fitted = true;
+  requestDraw(); updateGuides(); updateCursor();
+}
+function zoomAt(sx, sy, k) {
+  const z = clamp(view.z * k, 0.02, 40);
+  k = z / view.z;
+  view.ox = sx - (sx - view.ox) * k;
+  view.oy = sy - (sy - view.oy) * k;
+  view.z = z; view.fitted = false;
+  requestDraw(); updateGuides(); updateCursor();
+}
+function panBy(dx, dy) { view.ox += dx; view.oy += dy; view.fitted = false; requestDraw(); updateGuides(); }
+function resize() {
+  const r = stage.getBoundingClientRect(), d = dpr();
+  const w = Math.max(1, Math.round(r.width * d)), h = Math.max(1, Math.round(r.height * d));
+  if (w === cv.width && h === cv.height) return;
+  const cx = (cv.width / 2 - view.ox) / view.z, cy = (cv.height / 2 - view.oy) / view.z;
+  cv.width = w; cv.height = h;
+  if (view.fitted) fitView();
+  else { view.ox = w / 2 - cx * view.z; view.oy = h / 2 - cy * view.z; requestDraw(); updateGuides(); }
+}
+new ResizeObserver(resize).observe(stage);
+
+const toScreen = (e) => { const r = cv.getBoundingClientRect(), d = dpr(); return [(e.clientX - r.left) * d, (e.clientY - r.top) * d]; };
+const toArt = (sx, sy) => [(sx - view.ox) / view.z / doc.W, (sy - view.oy) / view.z / doc.H];
+
+// ───────────────────────── strokes ─────────────────────────
+let live = null;   // { st, gen, t0, sm:[x,y], e }
+function echoAnchor() {
+  for (let i = doc.strokes.length - 1; i >= Math.max(0, echoBreak); i--) {
+    const s = doc.strokes[i];
+    if (s.s.path === 'echo' && !s.poly && s.pts.length >= 4) return [s.pts[s.pts.length - 4], s.pts[s.pts.length - 3]];
+  }
+  return null;
+}
+function newStroke(extra) {
+  const s = snapshot();
+  const st = Object.assign({ tool: tool === 'erase' ? 'erase' : 'draw', s, seed: (Math.random() * 4294967296) >>> 0, pts: [] }, extra);
+  if (s.cmode === 'next') { st.ci = colorIdx % 5; colorIdx++; }
+  if (s.path === 'echo' && !st.poly) { const o = echoAnchor(); if (o) st.origin = o; }
+  return st;
+}
+function startStroke(nx, ny, p) {
+  if (curPoly) endPoly();
+  const st = newStroke();
+  doc.strokes.push(st);
+  live = { st, e: env(), t0: performance.now(), sm: [nx, ny], frame: st.s.path === 'frame' };
+  live.gen = new StrokeGen(st, live.e);
+  pushPoint(nx, ny, p, 0);
+  hideHint();
+}
+function pushPoint(nx, ny, p, t) {
+  const st = live.st;
+  if (live.frame) {   // a Deco frame only needs the two corners; show it as a preview until release
+    if (st.pts.length >= 8) st.pts.length = 4;
+    st.pts.push(+nx.toFixed(5), +ny.toFixed(5), Math.round(t), +p.toFixed(3));
+    preview = st.pts.length >= 8 ? new StrokeGen(st, live.e).all() : null;
+    requestDraw();
+    return;
+  }
+  st.pts.push(+nx.toFixed(5), +ny.toFixed(5), Math.round(t), +p.toFixed(3));
+  R.drawStamps(live.gen.feed(st.pts.length >> 2), live.e.S, blendOf(st));
+  requestDraw();
+}
+function moveStroke(nx, ny, p, time) {
+  if (!live) return;
+  if (live.frame) { pushPoint(nx, ny, p, time - live.t0); return; }
+  const sm = kit.get('smooth'), k = 1 - sm;
+  live.sm[0] += (nx - live.sm[0]) * k; live.sm[1] += (ny - live.sm[1]) * k;
+  pushPoint(live.sm[0], live.sm[1], p, time - live.t0);
+}
+function endStroke(nx, ny, p, time) {
+  if (!live) return;
+  if (live.frame) {
+    if (nx != null) pushPoint(nx, ny, p, time - live.t0);
+    preview = null;
+    const made = live.st.pts.length >= 8 ? new StrokeGen(live.st, live.e).all() : [];
+    if (!made.length) { cancelStroke(); return; }
+    R.drawStamps(made, live.e.S, blendOf(live.st));
+    requestDraw();
+  } else if (nx != null && kit.get('smooth') > 0.05) {
+    const pts = live.st.pts, n = pts.length;
+    if (Math.hypot(nx - pts[n - 4], ny - pts[n - 3]) > 1e-4) pushPoint(nx, ny, p, time - live.t0);
+  }
+  undoSt.push({ t: 'add', st: live.st }); redoSt = [];
+  live = null; dirty = true; syncHistory(); syncPolyButtons();
+}
+function cancelStroke() {
+  if (!live) return;
+  const i = doc.strokes.lastIndexOf(live.st);
+  if (i >= 0) doc.strokes.splice(i, 1);
+  live = null; preview = null; renderAll();
+}
+
+// polyline: each tap adds a vertex; Close / New line from the top bar or Enter / N
+function polyMode() { return kit.get('path') === 'poly' && (tool === 'draw' || tool === 'erase'); }
+function appendVertex(nx, ny) {
+  let created = false;
+  if (!curPoly || curPoly.closed) {
+    curPoly = newStroke({ poly: true, closed: false });
+    doc.strokes.push(curPoly); created = true;
+  }
+  const P = curPoly.pts;
+  if (P.length >= 8) {   // tap near the first vertex closes the shape
+    const fx = P[0] * doc.W * view.z, fy = P[1] * doc.H * view.z, x = nx * doc.W * view.z, y = ny * doc.H * view.z;
+    if (Math.hypot(fx - x, fy - y) < 16 * dpr()) { closePoly(); return; }
+  }
+  const pt = [+nx.toFixed(5), +ny.toFixed(5), 0, 0.5];
+  drawVertex(curPoly, pt);
+  undoSt.push({ t: 'vertex', st: curPoly, pt, created }); redoSt = [];
+  dirty = true; hideHint(); syncHistory(); syncPolyButtons();
+}
+function drawVertex(st, pt) {
+  const e = env(), g = new StrokeGen(st, e), n = st.pts.length >> 2;
+  g.feed(n);
+  st.pts.push(...pt);
+  R.drawStamps(g.feed(n + 1), e.S, blendOf(st));
+  requestDraw();
+}
+function closePoly() {
+  if (!curPoly || curPoly.pts.length < 8) { kit.toast('A shape needs at least two points'); return; }
+  const P = curPoly.pts, pt = [P[0], P[1], 0, 0.5];
+  curPoly.closed = true;
+  drawVertex(curPoly, pt);
+  undoSt.push({ t: 'close', st: curPoly, pt }); redoSt = [];
+  curPoly = null; preview = null; syncHistory(); syncPolyButtons();
+}
+function endPoly() {
+  if (curPoly) { curPoly = null; preview = null; requestDraw(); }
+  echoBreak = doc.strokes.length;   // echo rays start fresh too
+  syncPolyButtons();
+}
+function polyPreview(nx, ny) {
+  const base = curPoly && !curPoly.closed ? curPoly : { tool, s: snapshot(), seed: 1, pts: [], poly: true, closed: false };
+  const tmp = Object.assign({}, base, { pts: base.pts.concat([nx, ny, 0, 0.5]) });
+  const g = new StrokeGen(tmp, env()), n = base.pts.length >> 2;
+  g.feed(n);
+  preview = tool === 'erase' ? g.feed(n + 1).map((s) => Object.assign({}, s, { col: [1, 0.3, 0.3], a: 0.5 })) : g.feed(n + 1);
+  requestDraw();
+}
+
+// ───────────────────────── history ─────────────────────────
+function removeStroke(st) { const i = doc.strokes.lastIndexOf(st); if (i >= 0) doc.strokes.splice(i, 1); }
+function undo() {
+  if (live) return;
+  const a = undoSt.pop(); if (!a) return;
+  switch (a.t) {
+    case 'add': removeStroke(a.st); break;
+    case 'vertex': a.st.pts.length -= 4; if (a.created) { removeStroke(a.st); curPoly = null; } else curPoly = a.st; break;
+    case 'close': a.st.pts.length -= 4; a.st.closed = false; curPoly = a.st; break;
+    case 'clear': doc.strokes = a.prev.slice(); curPoly = null; break;
+  }
+  redoSt.push(a); preview = null; dirty = true;
+  echoBreak = Math.min(echoBreak, doc.strokes.length);
+  renderAll(); syncHistory(); syncPolyButtons();
+}
+function redo() {
+  if (live) return;
+  const a = redoSt.pop(); if (!a) return;
+  switch (a.t) {
+    case 'add': doc.strokes.push(a.st); break;
+    case 'vertex': if (a.created) doc.strokes.push(a.st); a.st.pts.push(...a.pt); curPoly = a.st; break;
+    case 'close': a.st.pts.push(...a.pt); a.st.closed = true; curPoly = null; break;
+    case 'clear': doc.strokes = []; curPoly = null; break;
+  }
+  undoSt.push(a); dirty = true;
+  renderAll(); syncHistory(); syncPolyButtons();
+}
+function syncHistory() { if (kit) kit.syncHistory(); }
+function clearDrawing() {
+  stopReplay();
+  if (!doc.strokes.length) { kit.toast('Nothing to clear'); return; }
+  undoSt.push({ t: 'clear', prev: doc.strokes.slice() }); redoSt = [];
+  doc.strokes = []; curPoly = null; preview = null; echoBreak = 0;
+  renderAll(); syncHistory(); syncPolyButtons();
+  kit.toast(photo ? 'Drawing cleared, photo kept (Undo brings it back)' : 'Cleared (Undo brings it back)');
+}
+
+// ───────────────────────── pointer input ─────────────────────────
+const pointers = new Map();
+let gesture = null, spaceDown = false, lastTap = { t: 0, x: 0, y: 0, used: false };
+cv.addEventListener('contextmenu', (e) => e.preventDefault());
+cv.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1 && e.button !== 2) return;
+  cv.setPointerCapture(e.pointerId);
+  const [sx, sy] = toScreen(e);
+  pointers.set(e.pointerId, { x: sx, y: sy });
+  if (replaying) stopReplay();
+  if (pointers.size === 2) {
+    if (gesture && gesture.type === 'draw') {
+      if (performance.now() - live.t0 < 250 && live.st.pts.length < 40) cancelStroke();
+      else { pointers.delete(e.pointerId); return; }   // a second finger late in a stroke is ignored
+    }
+    preview = null;
+    const [a, b] = [...pointers.values()];
+    gesture = { type: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+    requestDraw();
+    return;
+  }
+  if (pointers.size > 2) return;
+  if (tool === 'pan' || e.button === 1 || e.button === 2 || spaceDown) {
+    const now = performance.now();
+    if (tool === 'pan' && e.pointerType !== 'mouse' && now - lastTap.t < 320 && Math.hypot(sx - lastTap.x, sy - lastTap.y) < 30 * dpr() && !lastTap.used) {
+      lastTap.used = true; fitView(); gesture = null; return;
+    }
+    lastTap = { t: now, x: sx, y: sy, used: false };
+    gesture = { type: 'pan', x: sx, y: sy };
+    return;
+  }
+  const [nx, ny] = toArt(sx, sy);
+  if (tool === 'pick') { pickColor(sx, sy); gesture = null; return; }
+  if (polyMode()) { gesture = { type: 'poly' }; polyPreview(nx, ny); return; }
+  gesture = { type: 'draw' };
+  startStroke(nx, ny, e.pointerType === 'pen' ? e.pressure : 0.5);
+});
+cv.addEventListener('pointermove', (e) => {
+  const [sx, sy] = toScreen(e);
+  if (e.pointerType !== 'touch') showCursor(sx, sy, e.pointerType);
+  const p = pointers.get(e.pointerId);
+  if (!p) { if (polyMode() && curPoly && e.pointerType !== 'touch') polyPreview(...toArt(sx, sy)); return; }
+  if (!gesture) { p.x = sx; p.y = sy; return; }
+  if (gesture.type === 'pinch') {
+    p.x = sx; p.y = sy;
+    const [a, b] = [...pointers.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y) || 1, mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    panBy(mx - gesture.mx, my - gesture.my);
+    zoomAt(mx, my, d / gesture.d);
+    gesture.d = d; gesture.mx = mx; gesture.my = my;
+    return;
+  }
+  if (gesture.type === 'pan') { panBy(sx - gesture.x, sy - gesture.y); gesture.x = sx; gesture.y = sy; p.x = sx; p.y = sy; return; }
+  p.x = sx; p.y = sy;
+  if (gesture.type === 'poly') { polyPreview(...toArt(sx, sy)); return; }
+  if (gesture.type === 'draw' && live) {
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    const list = evs.length ? evs : [e];
+    for (const ev of list) {
+      const [x, y] = toScreen(ev), [nx, ny] = toArt(x, y);
+      moveStroke(nx, ny, ev.pointerType === 'pen' ? ev.pressure : 0.5, ev.timeStamp || performance.now());
+    }
+  }
+});
+function pointerEnd(e) {
+  const p = pointers.get(e.pointerId);
+  if (!p) return;
+  pointers.delete(e.pointerId);
+  if (!gesture) return;
+  if (gesture.type === 'pinch') { if (pointers.size === 0) gesture = null; else gesture = { type: 'idle' }; return; }
+  if (gesture.type === 'idle') { if (pointers.size === 0) gesture = null; return; }
+  if (gesture.type === 'pan') { gesture = null; return; }
+  const [sx, sy] = toScreen(e), [nx, ny] = toArt(sx, sy);
+  if (gesture.type === 'poly') {
+    preview = null;
+    if (e.type === 'pointercancel') requestDraw(); else appendVertex(nx, ny);
+  } else if (gesture.type === 'draw') {
+    if (e.type === 'pointercancel') endStroke(); else endStroke(nx, ny, e.pointerType === 'pen' ? e.pressure : 0.5, e.timeStamp || performance.now());
+  }
+  gesture = null;
+}
+cv.addEventListener('pointerup', pointerEnd);
+cv.addEventListener('pointercancel', pointerEnd);
+cv.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') cursorEl.hidden = true; if (polyMode() && !gesture) { preview = null; requestDraw(); } });
+cv.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const [sx, sy] = toScreen(e);
+  if (e.ctrlKey || e.metaKey || !e.shiftKey) {
+    const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+    zoomAt(sx, sy, Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0015)));
+  } else panBy(-e.deltaY, -e.deltaX);
+}, { passive: false });
+
+function pickColor(sx, sy) {
+  drawQueued = false; drawNow();
+  const px = R.readScreen(Math.round(sx), Math.round(sy));
+  const hex = rgbHex([px[0] / 255, px[1] / 255, px[2] / 255]);
+  kit.set('color', hex);
+  if (kit.get('cmode') !== 'solid') kit.set('cmode', 'solid');
+  kit.commit();
+  setTool('draw');
+  kit.toast('Picked ' + hex);
+}
+
+// brush-size ring under a mouse or pen
+let lastCursor = null;
+function showCursor(sx, sy, type) {
+  lastCursor = { sx, sy, type };
+  updateCursor();
+}
+function updateCursor() {
+  if (!lastCursor || !kit || tool === 'pan' || tool === 'pick' || (gesture && gesture.type !== 'draw' && gesture.type !== 'poly')) { cursorEl.hidden = true; return; }
+  const d = dpr(), S = Math.min(doc.W, doc.H);
+  const diam = Math.max(4, (kit.get('size') / 100) * S * view.z / d);
+  cursorEl.hidden = false;
+  cursorEl.classList.toggle('erase', tool === 'erase');
+  cursorEl.style.width = cursorEl.style.height = diam + 'px';
+  cursorEl.style.transform = `translate(${lastCursor.sx / d - diam / 2}px, ${lastCursor.sy / d - diam / 2}px)`;
+}
+
+// symmetry guides (DOM overlay, never exported)
+function updateGuides() {
+  if (!kit) return;
+  const sym = kit.get('sym');
+  if (sym === 'none' || !kit.get('symGuide')) { guides.innerHTML = ''; return; }
+  const d = dpr(), z = view.z / d, ox = view.ox / d, oy = view.oy / d;
+  const cx = ox + kit.get('symCx') * doc.W * z, cy = oy + kit.get('symCy') * doc.H * z;
+  const L = Math.hypot(doc.W, doc.H) * z;
+  const lines = [];
+  const ray = (a, both) => lines.push([cx - (both ? Math.cos(a) * L : 0), cy - (both ? Math.sin(a) * L : 0), cx + Math.cos(a) * L, cy + Math.sin(a) * L]);
+  if (sym === 'mirrorX') ray(Math.PI / 2, true);
+  else if (sym === 'mirrorY') ray(0, true);
+  else if (sym === 'quad') { ray(0, true); ray(Math.PI / 2, true); }
+  else { const n = kit.get('symN') * (sym === 'kaleido' ? 2 : 1); for (let k = 0; k < n; k++) ray(-Math.PI / 2 + (Math.PI * 2 * k) / n, false); }
+  const x0 = ox, y0 = oy, x1 = ox + doc.W * z, y1 = oy + doc.H * z;
+  guides.innerHTML = `<defs><clipPath id="kmclip"><rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}"/></clipPath></defs><g clip-path="url(#kmclip)">` +
+    lines.map((l) => `<line x1="${l[0]}" y1="${l[1]}" x2="${l[2]}" y2="${l[3]}"/>`).join('') + `<circle cx="${cx}" cy="${cy}" r="4"/></g>`;
+}
+
+// ───────────────────────── tools (top bar) ─────────────────────────
+const SVG = (d) => `<svg class="sk-i" viewBox="0 0 16 16" aria-hidden="true">${d}</svg>`;
+const TOOL_DEFS = [
+  ['draw', 'Draw', 'Draw (D)', SnickerKit.icon('brush')],
+  ['erase', 'Erase', 'Erase with the current brush (X)', SVG('<path d="M9.5 2.5l4 4-6.5 6.5H3.5l-1.5-1.5z"/><path d="M6 6l4 4M7 13h7"/>')],
+  ['pick', 'Pick', 'Pick a color from the canvas (I)', SVG('<path d="M10.5 2.2l3.3 3.3-1.6 1.6-3.3-3.3z"/><path d="M9.4 5.6L3.5 11.5 3 13l1.5-.5 5.9-5.9"/>')],
+  ['pan', 'Pan', 'Pan and zoom (H, or hold Space)', SVG('<path d="M5 8V3.6a1 1 0 012 0V7M7 7V2.6a1 1 0 012 0V7M9 7V3.4a1 1 0 012 0V8.5M11 8V5.6a1 1 0 012 0v4.2c0 2.6-1.8 4.2-4.2 4.2H8c-1.6 0-2.6-.8-3.4-2L2.8 9a1 1 0 011.6-1.2L5 8.6"/>')]
+];
+const toolBtns = {};
+function setTool(t) {
+  if (live) endStroke();
+  tool = t;
+  for (const k in toolBtns) toolBtns[k].classList.toggle('on', k === t);
+  if (t === 'pan' || t === 'pick') { preview = null; requestDraw(); }
+  cv.dataset.tool = t;
+  updateCursor();
+}
+let polyClose, polyNew;
+function syncPolyButtons() {
+  if (!polyClose) return;
+  const path = kit.get('path'), on = path === 'poly', echo = path === 'echo';
+  polyClose.hidden = !on;
+  polyNew.hidden = !(on || echo);
+  polyClose.disabled = !(curPoly && curPoly.pts.length >= 8);
+  polyNew.disabled = on ? !curPoly : !echoAnchor();
+}
+
+// ───────────────────────── photo + files ─────────────────────────
+async function loadPhoto(blob) {
+  try {
+    const img = await decodeImage(blob);
+    const p = new Photo(img, R.maxSize);
+    if (img.close) img.close();
+    const keep = kit.get('keepOnPhoto');
+    if (!keep && doc.strokes.length) { undoSt.push({ t: 'clear', prev: doc.strokes.slice() }); redoSt = []; doc.strokes = []; curPoly = null; }
+    photo = p;
+    R.setPhoto(p.gpu);
+    if (kit.get('canvasShape') !== 'photo') { loading = true; kit.set('canvasShape', 'photo'); loading = false; }
+    rebuildCanvas();
+    hideHint(); syncHistory();
+    kit.toast('Photo loaded: ' + p.w + ' × ' + p.h);
+  } catch (e) {
+    kit.toast('Could not open that image: ' + e.message);
+  }
+}
+function removePhoto() {
+  if (!photo) return;
+  photo = null; R.clearPhoto();
+  if (kit.get('canvasShape') === 'photo') rebuildCanvas(); else renderAll();
+}
+let fileKind = 'any';
+function openFile(kind) {
+  fileKind = kind || 'any';
+  fileIn.accept = kind === 'image' ? 'image/*' : kind === 'drawing' ? '.json,application/json' : 'image/*,.json,application/json';
+  fileIn.value = '';
+  fileIn.click();
+}
+fileIn.addEventListener('change', () => { const f = fileIn.files[0]; if (f) openAny(f); });
+async function openAny(f) {
+  if (/json/i.test(f.type) || /\.json$/i.test(f.name)) {
+    try { await loadDrawing(JSON.parse(await f.text())); } catch (e) { kit.toast('Not a Kosmema drawing: ' + e.message); }
+  } else if (/^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp|avif|heic)$/i.test(f.name)) loadPhoto(f);
+  else kit.toast('Drop an image or a Kosmema drawing (.json)');
+}
+document.addEventListener('dragover', (e) => { e.preventDefault(); });
+document.addEventListener('drop', (e) => {
+  e.preventDefault();
+  const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (f) openAny(f);
+});
+document.addEventListener('paste', (e) => {
+  const items = e.clipboardData ? [...e.clipboardData.items] : [];
+  const it = items.find((i) => i.type.startsWith('image/'));
+  if (it) { e.preventDefault(); loadPhoto(it.getAsFile()); }
+});
+
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+function saveDrawing() {
+  if (!doc.strokes.length) { kit.toast('Nothing drawn yet'); return; }
+  const data = {
+    app: APP, kind: 'drawing', version: VERSION,
+    canvas: { shape: kit.get('canvasShape'), res: kit.get('canvasRes'), bg: kit.get('bg'), photoA: kit.get('photoA'), photoExp: kit.get('photoExp') },
+    strokes: doc.strokes.map((s) => Object.assign({ tool: s.tool, s: s.s, seed: s.seed, pts: s.pts, poly: !!s.poly, closed: !!s.closed },
+      s.origin ? { origin: s.origin } : {}, s.ci != null ? { ci: s.ci } : {})),
+    photo: photo ? photo.dataURL() : null
+  };
+  download(new Blob([JSON.stringify(data)], { type: 'application/json' }), APP + ' drawing.json');
+  dirty = false;
+  kit.toast('Drawing saved (' + doc.strokes.length + ' strokes)');
+}
+async function loadDrawing(j) {
+  if (!j || j.app !== APP || !Array.isArray(j.strokes)) throw new Error('missing strokes');
+  stopReplay();
+  const strokes = j.strokes.filter((s) => s && s.s && Array.isArray(s.pts) && s.pts.length >= 4).map((s) => ({
+    tool: s.tool === 'erase' ? 'erase' : 'draw', s: Object.assign({}, BRUSH_DEFAULTS, s.s), seed: s.seed >>> 0, pts: s.pts.map(Number), poly: !!s.poly, closed: !!s.closed,
+    origin: Array.isArray(s.origin) && s.origin.length === 2 ? s.origin.map(Number) : undefined, ci: s.ci != null ? s.ci | 0 : undefined
+  }));
+  photo = null; R.clearPhoto();
+  if (j.photo) {
+    const blob = await (await fetch(j.photo)).blob();
+    const img = await decodeImage(blob);
+    photo = new Photo(img, R.maxSize); R.setPhoto(photo.gpu);
+  }
+  const c = j.canvas || {};
+  loading = true;
+  for (const k of ['bg', 'photoA', 'photoExp', 'canvasRes']) if (c[k] != null) kit.set(k, c[k]);
+  if (c.shape) kit.set('canvasShape', c.shape);
+  loading = false;
+  undoSt.push({ t: 'clear', prev: doc.strokes.slice() }); redoSt = [];
+  doc.strokes = strokes; curPoly = null; echoBreak = strokes.length;
+  rebuildCanvas(); syncHistory(); hideHint();
+  dirty = false;
+  kit.toast('Opened drawing: ' + strokes.length + ' strokes');
+}
+window.addEventListener('beforeunload', (e) => { if (dirty && doc.strokes.length) { e.preventDefault(); e.returnValue = ''; } });
+
+// ───────────────────────── export ─────────────────────────
+function drawAllInto(target) {
+  const e = env(target.w, target.h);
+  for (const st of doc.strokes) R.drawStamps(new StrokeGen(st, e).all(), e.S, blendOf(st), target);
+}
+async function renderBlob(w, h, mime, q) {
+  const px = R.renderPixels(w, h, drawAllInto, compositeOpts(true));
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer), w, h), 0, 0);
+  const blob = await new Promise((res) => c.toBlob(res, mime, q));
+  requestDraw();
+  return blob;
+}
+
+// ───────────────────────── replay + video ─────────────────────────
+const rec = new Recorder(document.createElement('canvas'));
+const recCtx = rec.canvas.getContext('2d');
+let recTarget = null, recTimer = 0, liveRec = false;
+let replaying = null;
+function recSize() {
+  const s = +kit.get('recSize'), A = doc.W / doc.H;
+  let w, h;
+  if (A >= 1) { h = s; w = Math.min(3840, Math.round(s * A)); } else { w = s; h = Math.min(3840, Math.round(s / A)); }
+  return [Math.max(2, w & ~1), Math.max(2, h & ~1)];
+}
+function captureFrame() {
+  if (!rec.active || !recTarget) return;
+  const px = R.frame(recTarget.w, recTarget.h, compositeOpts(true), recTarget);
+  recCtx.putImageData(new ImageData(new Uint8ClampedArray(px.buffer), recTarget.w, recTarget.h), 0, 0);
+  rec.onFrame();
+}
+async function startRec() {
+  const [w, h] = recSize();
+  rec.canvas.width = w; rec.canvas.height = h;
+  try { recTarget = R.makeTarget(w, h); } catch (e) { kit.toast(e.message); return false; }
+  captureFrame();
+  try { await rec.start(kit.get('recFmt'), +kit.get('recFps'), +kit.get('recMbps')); } catch (e) {
+    R.freeTarget(recTarget); recTarget = null;
+    kit.toast(e.message); return false;
+  }
+  captureFrame();
+  recBadge.hidden = false;
+  const t0 = performance.now();
+  recTimer = setInterval(() => { const s = Math.floor((performance.now() - t0) / 1000); recTime.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }, 250);
+  return true;
+}
+async function stopRec() {
+  clearInterval(recTimer); recBadge.hidden = true; liveRec = false;
+  if (!rec.active) return;
+  try {
+    const blob = await rec.stop();
+    download(blob, APP + '.' + (rec.format === 'mp4' ? 'mp4' : 'webm'));
+    kit.toast('Video saved');
+  } catch (e) { kit.toast('Recording failed: ' + e.message); }
+  R.freeTarget(recTarget); recTarget = null;
+}
+async function recordLive() {
+  if (rec.active) { if (replaying) stopReplay(); await stopRec(); return; }
+  if (!(await startRec())) return;
+  liveRec = true;
+  kit.toast('Recording: draw, then press Record live / stop (or the red badge)');
+  const loop = () => { if (!liveRec) return; requestDraw(); requestAnimationFrame(loop); };
+  loop();
+}
+recBadge.addEventListener('click', () => { if (replaying) stopReplay(); stopRec(); });
+
+async function replay(record) {
+  if (!doc.strokes.length) { kit.toast('Draw something first'); return; }
+  if (rec.active) await stopRec();
+  stopReplay();
+  endPoly();
+  const total = doc.strokes.reduce((n, s) => n + (s.pts.length >> 2), 0);
+  const dur = kit.get('replayDur') * 1000;
+  if (record && !(await startRec())) return;
+  R.clear(R.art);
+  const st = { si: 0, gen: null, fed: 0, total, t0: performance.now(), e: env(), record, end: 0, raf: 0 };
+  replaying = st;
+  const step = (now) => {
+    if (replaying !== st) return;
+    const target = Math.min(total, Math.ceil(total * Math.min(1, (now - st.t0) / dur)));
+    while (st.fed < target && st.si < doc.strokes.length) {
+      const s = doc.strokes[st.si];
+      if (!st.gen) st.gen = new StrokeGen(s, st.e);
+      const before = st.gen.i, need = Math.min(st.gen.count(), before + (target - st.fed));
+      R.drawStamps(st.gen.feed(need), st.e.S, blendOf(s));
+      st.fed += st.gen.i - before;
+      if (st.gen.done()) { st.si++; st.gen = null; }
+    }
+    drawQueued = false; drawNow();
+    if (record) captureFrame();
+    if (st.fed >= total) {
+      if (!st.end) st.end = now;
+      if (now - st.end > (record ? 1200 : 0)) { replaying = null; if (record) stopRec(); return; }
+    }
+    st.raf = requestAnimationFrame(step);
+  };
+  st.raf = requestAnimationFrame(step);
+}
+function stopReplay() {
+  if (!replaying) return;
+  cancelAnimationFrame(replaying.raf);
+  const wasRec = replaying.record;
+  replaying = null;
+  renderAll();
+  if (wasRec && rec.active) stopRec();
+}
+
+// ───────────────────────── brush picker ─────────────────────────
+let activeBrush = store.get('brush', DEFAULT_BRUSH);
+let curCat = store.get('cat', (BRUSH_BY_ID[activeBrush] || BRUSHES[0]).cat);
+let pickerEl = null, thumbJob = 0;
+const TW = 144, TH = 88;
+function buildPicker(grid, k) {
+  grid.classList.add('km-pick-grid');
+  const cats = document.createElement('div');
+  cats.className = 'km-cats';
+  for (const c of CATEGORIES) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = c; b.dataset.cat = c;
+    b.addEventListener('click', () => { curCat = c; store.set('cat', c); fillPicker(); });
+    cats.appendChild(b);
+  }
+  const list = document.createElement('div');
+  list.className = 'km-brushes';
+  grid.append(cats, list);
+  pickerEl = { cats, list, kit: k };
+  fillPicker();
+}
+function fillPicker() {
+  if (!pickerEl) return;
+  for (const b of pickerEl.cats.children) b.classList.toggle('on', b.dataset.cat === curCat);
+  const list = pickerEl.list;
+  list.innerHTML = '';
+  const items = BRUSHES.filter((b) => b.cat === curCat);
+  for (const br of items) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'km-brush' + (br.id === activeBrush ? ' on' : ''); b.dataset.id = br.id;
+    b.title = br.cat + ' · ' + br.name;
+    const c = document.createElement('canvas'); c.width = TW; c.height = TH;
+    const s = document.createElement('span'); s.textContent = br.name;
+    b.append(c, s);
+    b.addEventListener('click', () => applyBrush(br.id));
+    list.appendChild(b);
+  }
+  queueThumbs();
+}
+function queueThumbs() {
+  const job = ++thumbJob;
+  const btns = pickerEl ? [...pickerEl.list.children] : [];
+  let i = 0;
+  const next = () => {
+    if (job !== thumbJob) return;
+    const t0 = performance.now();
+    while (i < btns.length && performance.now() - t0 < 12) drawThumb(btns[i++]);
+    if (i < btns.length) setTimeout(next, 0);
+  };
+  setTimeout(next, 30);
+}
+function thumbStroke(br, k) {
+  const s = {};
+  for (const key of STROKE_KEYS) s[key] = k.values[key];
+  Object.assign(s, BRUSH_DEFAULTS, { size: k.values.size }, br.set);
+  const Z = 3.6;   // a close-up: lengths scaled up for the small tile
+  s.size *= Z; s.gridSize *= Z; s.reach *= Z; s.outline *= Z * 1.1; s.lineW *= Z * 1.6;
+  s.size = Math.min(s.size, 40);
+  s.sym = 'none';
+  if (s.cmode === 'photo' && !photo) s.cmode = 'swatch';
+  const ci = s.cmode === 'next' ? 0 : undefined;
+  const pts = [], poly = s.path === 'poly';
+  if (s.path === 'frame') return { tool: 'draw', s, seed: 12345, pts: [0.1, 0.16, 0, 0.5, 0.9, 0.84, 400, 0.5], poly: false, closed: false };
+  s.spacing = Math.min(s.spacing, 140);   // big ornaments: still show a few in the tile
+  if (s.path === 'frieze') {
+    for (let i = 0; i < 40; i++) pts.push(0.06 + 0.88 * i / 39, 0.62, i * 18, 0.5);
+    return { tool: 'draw', s, seed: 12345, pts, poly: false, closed: false, ci };
+  }
+  const n = poly ? 6 : 60;
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1);
+    const x = (0.1 + 0.8 * t), y = 0.5 + 0.26 * Math.sin(t * Math.PI * 2.2 + 0.3);
+    pts.push(x, y, t * 700, 0.5);
+  }
+  return { tool: 'draw', s, seed: 12345, pts, poly, closed: false, ci };
+}
+function drawThumb(btn) {
+  const br = BRUSH_BY_ID[btn.dataset.id], k = pickerEl.kit;
+  const st = thumbStroke(br, k);
+  const o = { bg: hexRgb(k.values.bg), photoA: 0, pm: [1, 1, 0, 0], paste: [0, 0, 0] };
+  try {
+    const px = R.renderPixels(TW, TH, (t) => { const e = env(TW, TH); R.drawStamps(new StrokeGen(st, e).all(), e.S, blendOf(st), t); }, o);
+    btn.firstChild.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer), TW, TH), 0, 0);
+  } catch (e) { /* lost context etc. */ }
+}
+const THUMB_KEYS = new Set(['palette', 'cmode', 'color', 's1', 's2', 's3', 's4', 's5', 'grad', 'gradLen', 'cycle', 'bg', 'hueJit', 'litJit']);
+let thumbT = 0;
+
+function applyBrush(id) {
+  const br = BRUSH_BY_ID[id]; if (!br) return;
+  const vals = Object.assign({}, BRUSH_DEFAULTS, br.set);
+  if (br.set.size == null) delete vals.size;
+  if (br.set.sym) store.set('brushSym', true);
+  else if (store.get('brushSym', false)) { vals.sym = 'none'; store.set('brushSym', false); }   // undo a Deco brush's mirror
+  for (const key in vals) kit.set(key, vals[key]);
+  kit.commit();
+  activeBrush = id; store.set('brush', id);
+  if (pickerEl) for (const b of pickerEl.list.children) b.classList.toggle('on', b.dataset.id === id);
+  if (tool === 'pick' || tool === 'pan') setTool('draw');
+}
+
+function randomSwatches() {
+  kit.set('palette', 'custom');
+  const h0 = Math.random(), mode = Math.floor(Math.random() * 3);
+  for (let i = 0; i < 5; i++) {
+    const h = mode === 0 ? h0 + i * 0.2 : mode === 1 ? h0 + (i % 2) * 0.5 + i * 0.03 : h0 + i * 0.06;
+    kit.set('s' + (i + 1), rgbHex(hslRgb([h, 0.55 + Math.random() * 0.35, 0.35 + Math.random() * 0.4])));
+  }
+  kit.commit();
+}
+
+// ───────────────────────── kit ─────────────────────────
+const appApi = {
+  buildPicker, setTool, randomSwatches, openFile, removePhoto, clearDrawing, saveDrawing,
+  replay, recordLive
+};
+let saveT = 0;
+kit = SnickerKit.create({
+  app: APP, version: VERSION, viewer: stage,
+  sections: sections(appApi),
+  actions: {
+    open() { openFile('any'); },
+    random(k) {
+      k.randomize(RANDOM_SECTIONS);
+      if (k.get('path') === 'poly') k.set('path', 'chain');
+      if (k.get('shape') === 'none' && k.get('path') === 'stamp') k.set('path', 'chain');
+      if (k.get('shape') === 'none' && k.get('lineW') < 0.5) k.set('lineW', 2);
+      if (k.get('size') > 15) k.set('size', 3 + Math.random() * 10);
+      if (k.get('spacing') < 15 && k.get('size') > 4) k.set('spacing', 40 + Math.random() * 100);
+      if (k.get('cmode') === 'photo' && !photo) k.set('cmode', 'swatch');
+      if (k.get('opacity') < 0.2) k.set('opacity', 0.2 + Math.random() * 0.8);
+      k.set('symCx', 0.5); k.set('symCy', 0.5);
+      k.commit();
+      activeBrush = ''; if (pickerEl) for (const b of pickerEl.list.children) b.classList.remove('on');
+    },
+    shelf: window.SnickerShelf ? () => $('shelfBtn').click() : null
+  },
+  history: {
+    undo, redo,
+    state: () => ({ undo: undoSt.length > 0, redo: redoSt.length > 0 })
+  },
+  export: {
+    formats: ['png', 'jpg', 'webp'], defaults: { fmt: 'png', q: 0.92 }, maxSize: R.maxSize,
+    aspect: () => doc.W / doc.H,
+    source: () => [doc.W, doc.H],
+    render: (w, h, mime, q) => renderBlob(w, h, mime, q),
+    extra: [{ label: 'Save drawing (.json)', run: saveDrawing }]
+  },
+  keys: [['D / X / I / H', 'Draw · Erase · Eyedropper · Pan'], ['Delete', 'Clear the drawing (keeps the photo)'], ['Space (hold)', 'Pan while held'], ['[  ]', 'Brush size'],
+    ['0', 'Fit the canvas in the view'], ['Enter', 'Close the polyline'], ['N', 'New line (polyline / echo)'], ['Wheel / pinch', 'Zoom; Shift+wheel or two fingers pan']],
+  about: 'Every stroke lays down shapes: stamps, chains, rays, webs and mosaics, in the spirit of Deco Sketch. Pick a brush, draw on the paper or on a photo (Photo color turns a picture into a mosaic of shapes). Settings apply to new strokes. Export renders the strokes again at any size, so they stay sharp. Save drawing keeps the strokes so you can replay them, record the replay as a video, or re-colour them from a different photo. Created with help from Claude AI.',
+  onChange(id, v) {
+    if (id === 'palette') { const pal = PALETTES.find((x) => x[0] === v); if (pal) { pal[1].forEach((c, i) => kit.set('s' + (i + 1), c)); if (kit.get('cmode') === 'solid' || kit.get('cmode') === 'photo') kit.set('cmode', 'swatch'); } }
+    else if (/^s[1-5]$/.test(id) && !loading && kit.get('palette') !== 'custom') { const pal = PALETTES.find((x) => x[0] === kit.get('palette')); if (pal && pal[1][+id[1] - 1] !== v) kit.set('palette', 'custom'); }
+    if (id === 'canvasShape' || id === 'canvasRes') { if (!loading) rebuildCanvas(); }
+    else if (id === 'bg' || id === 'photoA') requestDraw();
+    else if (id === 'size' || id === 'shape') updateCursor();
+    else if (id === 'path') { if (v !== 'poly') endPoly(); syncPolyButtons(); }
+    else if (id === 'sym' || id === 'symN' || id === 'symCx' || id === 'symCy' || id === 'symGuide') updateGuides();
+    if (THUMB_KEYS.has(id)) { clearTimeout(thumbT); thumbT = setTimeout(queueThumbs, 250); }
+    clearTimeout(saveT); saveT = setTimeout(() => store.set('settings', kit.values), 400);
+  }
+});
+
+for (const [id, label, tip, icon] of TOOL_DEFS) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.title = tip; b.innerHTML = icon; b.setAttribute('aria-label', label);
+  b.classList.add('sk-icon-only');
+  b.addEventListener('click', () => setTool(id));
+  kit.addTop(b); toolBtns[id] = b;
+}
+{
+  const fit = document.createElement('button');
+  fit.type = 'button'; fit.title = 'Fit the canvas in the view (0)';
+  fit.innerHTML = SnickerKit.icon('crop'); fit.setAttribute('aria-label', 'Fit'); fit.classList.add('sk-icon-only');
+  fit.addEventListener('click', fitView);
+  kit.addTop(fit);
+  const clr = document.createElement('button');
+  clr.type = 'button'; clr.title = 'Clear the drawing and keep the photo (Delete). Undo brings it back.';
+  clr.innerHTML = SVG('<path d="M2.5 4.5h11M6 4.5V2.5h4v2M4 4.5l.8 9h6.4l.8-9M6.8 7v4.5M9.2 7v4.5"/>') + '<span>Clear</span>';
+  clr.addEventListener('click', clearDrawing);
+  kit.addTop(clr);
+  polyClose = document.createElement('button');
+  polyClose.type = 'button'; polyClose.title = 'Close the polyline back to its first point (Enter)';
+  polyClose.innerHTML = SnickerKit.icon('shape') + '<span>Close shape</span>';
+  polyClose.addEventListener('click', closePoly);
+  kit.addTop(polyClose);
+  polyNew = document.createElement('button');
+  polyNew.type = 'button'; polyNew.title = 'Start a new line: the next polyline or echo stroke starts fresh (N)';
+  polyNew.innerHTML = SnickerKit.icon('dot') + '<span>New line</span>';
+  polyNew.addEventListener('click', endPoly);
+  kit.addTop(polyNew);
+}
+
+// restore the last settings (or start from the default brush)
+const saved = store.get('settings', null);
+loading = true;
+if (saved && typeof saved === 'object') {
+  const vals = {};
+  for (const key in saved) if (key in kit.values) vals[key] = saved[key];
+  kit.setAll(vals, { nocommit: true });
+} else applyBrush(DEFAULT_BRUSH);
+loading = false;
+kit.commit();
+setTool('draw');
+syncPolyButtons();
+rebuildCanvas();
+resize();
+syncHistory();
+
+// keys
+document.addEventListener('keydown', (e) => {
+  const t = e.target;
+  if (t && (t.tagName === 'INPUT' && !/^(range|checkbox|button|color)$/.test(t.type) || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key;
+  if (k === ' ') { if (!spaceDown) { spaceDown = true; cv.dataset.space = '1'; } if (t === document.body || stage.contains(t)) e.preventDefault(); return; }
+  if (k === 'd' || k === 'D') setTool('draw');
+  else if (k === 'x' || k === 'X') setTool('erase');
+  else if (k === 'i' || k === 'I') setTool('pick');
+  else if (k === 'h' || k === 'H') setTool('pan');
+  else if (k === '0') fitView();
+  else if (k === '[') { kit.set('size', kit.get('size') / 1.15); kit.commit(); }
+  else if (k === ']') { kit.set('size', kit.get('size') * 1.15); kit.commit(); }
+  else if (k === 'Enter' && curPoly) { if (t && t.tagName === 'BUTTON') return; e.preventDefault(); closePoly(); }
+  else if (k === 'n' || k === 'N') { endPoly(); kit.toast('New line'); }
+  else if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); clearDrawing(); }
+});
+document.addEventListener('keyup', (e) => { if (e.key === ' ') { spaceDown = false; delete cv.dataset.space; } });
+window.addEventListener('blur', () => { spaceDown = false; delete cv.dataset.space; });
+
+// hint
+const coarse = matchMedia('(pointer: coarse)').matches;
+hintEl.innerHTML = coarse
+  ? '<b>Draw with one finger</b><span>pinch to zoom · two fingers pan · open a photo to sketch over it</span>'
+  : '<b>Draw anywhere</b><span>drop or paste a photo to sketch over it · wheel zooms · Space+drag pans</span>';
+function hideHint() { hintEl.classList.add('gone'); }
+if (doc.strokes.length) hideHint();
+
+// shared shelf (snicker02.github.io/shared/bridge.js)
+if (window.SnickerShelf) {
+  window.SnickerShelf.mount({
+    app: APP,
+    button: $('shelfBtn'),
+    onImage: (file) => loadPhoto(file),
+    getImage: () => renderBlob(doc.W, doc.H, 'image/png')
+  });
+}
+
+// video support note in the Replay palette's search keys / help
+const sup = recordingSupport();
+if (!sup.mp4 && !sup.webm) console.info('Kosmema: this browser cannot record video.');
+
+// test hook
+window.__km = { kit, doc, view, R, env, renderAll, applyBrush, renderBlob, get photo() { return photo; }, undo, redo, setTool, replay, stopReplay, loadDrawing };

@@ -1,0 +1,69 @@
+/* Kosmema — app styles on top of snicker-kit.css. Plain hex / rgba colours so snicker-ui.js themes remap them.
+   MIT License, Copyright (c) 2026 Brad Stefanov (snicker02) */
+
+.km-stage { position: absolute; inset: 0; overflow: hidden; background: #29292d; }
+.km-stage canvas#gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+.km-stage canvas#gl[data-tool="pan"], .km-stage canvas#gl[data-space] { cursor: grab; }
+.km-stage canvas#gl[data-tool="pick"] { cursor: copy; }
+.km-stage canvas#gl[data-tool="draw"], .km-stage canvas#gl[data-tool="erase"] { cursor: none; }
+@media (pointer: coarse) { .km-stage canvas#gl[data-tool] { cursor: default; } }
+
+.km-guides { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.km-guides line { stroke: rgba(255, 255, 255, 0.28); stroke-width: 1; stroke-dasharray: 5 5; --theme-keep: 1; }
+.km-guides circle { fill: none; stroke: rgba(255, 255, 255, 0.5); stroke-width: 1.2; --theme-keep: 1; }
+
+.km-cursor {
+  position: absolute; left: 0; top: 0; pointer-events: none; border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.85); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55); --theme-keep: 1;
+}
+.km-cursor::after { content: ""; position: absolute; left: 50%; top: 50%; width: 2px; height: 2px; margin: -1px; background: #ffffff; border-radius: 1px; --theme-keep: 1; }
+.km-cursor.erase { border-style: dashed; }
+
+.km-hint {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center;
+  color: rgba(255, 255, 255, 0.62); font: 13px system-ui, sans-serif; transition: opacity .5s; max-width: 80%; --theme-keep: 1;
+}
+.km-hint b { font-size: 17px; font-weight: 600; color: rgba(255, 255, 255, 0.8); --theme-keep: 1; }
+.km-hint.gone { opacity: 0; }
+.km-hint.err { color: #ff8a80; }
+
+.km-rec {
+  position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 5;
+  background: #c62828; color: #ffffff; border: 0; border-radius: 14px; padding: 5px 12px;
+  font: 600 12px system-ui, sans-serif; cursor: pointer; --theme-keep: 1;
+}
+
+/* credit line at the bottom of the view (page only, never in exports or videos) */
+.km-credit {
+  position: absolute; right: 10px; bottom: calc(6px + env(safe-area-inset-bottom)); pointer-events: none;
+  color: rgba(255, 255, 255, 0.38); font: 11px system-ui, sans-serif; --theme-keep: 1;
+}
+body.tabbed .km-credit { right: 8px; bottom: 4px; font-size: 10px; }
+
+/* brush picker */
+.km-pick-grid { display: block !important; }
+.km-cats { display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 6px; }
+.km-cats button {
+  flex: none; height: 24px; padding: 0 8px; border-radius: 12px; border: 1px solid #2d2f36;
+  background: #212228; color: #b9bbc4; font: 11.5px system-ui, sans-serif; cursor: pointer;
+}
+.km-cats button:hover { background: #2a2c33; }
+.km-cats button.on { background: #e8a33d; border-color: #e8a33d; color: #1a1206; font-weight: 600; }
+.km-brushes { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 5px; }
+.km-brush {
+  display: flex; flex-direction: column; align-items: stretch; gap: 3px; padding: 3px; border-radius: 7px;
+  border: 1px solid #2d2f36; background: #17181c; color: #c9cbd3; cursor: pointer; font: 11px system-ui, sans-serif;
+}
+.km-brush:hover { border-color: #5a5c66; }
+.km-brush.on { border-color: #e8a33d; box-shadow: 0 0 0 1px #e8a33d; color: #e8a33d; }
+.km-brush canvas { width: 100%; aspect-ratio: 144 / 88; border-radius: 5px; display: block; }
+.km-brush span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+
+@media (pointer: coarse) {
+  .km-cats button { height: 34px; padding: 0 12px; font-size: 13px; }
+  .km-brush { font-size: 12px; padding: 4px; }
+  .km-brushes { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+}
+body.tabbed .km-rec { top: 6px; }
+body.tabbed .km-brushes { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
