@@ -1,16 +1,16 @@
 // Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
 // A spiritual successor to Deco Sketch by Ben Guerrette. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { Renderer } from './engine/gl.js?v=1.3.0';
-import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=1.3.0';
-import { Photo, decodeImage } from './engine/photo.js?v=1.3.0';
-import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=1.3.0';
-import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=1.3.0';
-import { buildField, traceLines } from './engine/auto.js?v=1.3.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=1.3.0';
-import { hexRgb, rgbHex, hslRgb, clamp, mulberry32 } from './engine/util.js?v=1.3.0';
+import { Renderer } from './engine/gl.js?v=1.4.0';
+import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=1.4.0';
+import { Photo, decodeImage } from './engine/photo.js?v=1.4.0';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=1.4.0';
+import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=1.4.0';
+import { buildField, traceLines } from './engine/auto.js?v=1.4.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=1.4.0';
+import { hexRgb, rgbHex, hslRgb, clamp, mulberry32 } from './engine/util.js?v=1.4.0';
 
-const APP = 'Kosmema', VERSION = '1.3.0';
+const APP = 'Kosmema', VERSION = '1.4.0';
 const $ = (id) => document.getElementById(id);
 const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
 const fileIn = $('file'), recBadge = $('recBadge'), recTime = $('recTime');
@@ -681,20 +681,67 @@ let activeBrush = store.get('brush', DEFAULT_BRUSH);
 let curCat = store.get('cat', (BRUSH_BY_ID[activeBrush] || BRUSHES[0]).cat);
 let pickerEl = null, thumbJob = 0;
 const TW = 144, TH = 88;
+// Auto brush picks: per brush ✓ (use) or ✕ (never use); marked in the picker while "Mark for Auto" is on
+let autoMarks = store.get('autoMarks', {}) || {};
+let markMode = false;
+function setMark(id, v) { if (v) autoMarks[id] = v; else delete autoMarks[id]; store.set('autoMarks', autoMarks); }
+function markCounts(cat) {
+  let y = 0, n = 0;
+  for (const b of BRUSHES) if (!cat || b.cat === cat) { if (autoMarks[b.id] === 1) y++; else if (autoMarks[b.id] === -1) n++; }
+  return [y, n];
+}
+function setMarkMode(on) {
+  markMode = !!on;
+  if (!pickerEl) return;
+  pickerEl.bar.hidden = !markMode;
+  pickerEl.markBtn.classList.toggle('on', markMode);
+  pickerEl.list.classList.toggle('marking', markMode);
+  if (markMode) kit.toast('Tap brushes: ✓ use in Auto · ✕ never use · tap again to clear');
+}
+function syncMarks() {
+  if (!pickerEl) return;
+  for (const b of pickerEl.list.children) {
+    const v = autoMarks[b.dataset.id] || 0;
+    b.dataset.mark = v === 1 ? 'yes' : v === -1 ? 'no' : '';
+  }
+  for (const b of pickerEl.cats.children) {
+    if (!b.dataset.cat) continue;
+    const [y, n] = markCounts(b.dataset.cat);
+    b.querySelector('i').textContent = (y ? ' ✓' + y : '') + (n ? ' ✕' + n : '');
+  }
+  const [y, n] = markCounts(null);
+  pickerEl.sum.textContent = (y || n) ? 'Auto: ' + y + ' ✓ · ' + n + ' ✕' : 'Auto: no marks';
+}
 function buildPicker(grid, k) {
   grid.classList.add('km-pick-grid');
   const cats = document.createElement('div');
   cats.className = 'km-cats';
   for (const c of CATEGORIES) {
     const b = document.createElement('button');
-    b.type = 'button'; b.textContent = c; b.dataset.cat = c;
+    b.type = 'button'; b.dataset.cat = c; b.innerHTML = c + '<i></i>';
     b.addEventListener('click', () => { curCat = c; store.set('cat', c); fillPicker(); });
     cats.appendChild(b);
   }
+  const markBtn = document.createElement('button');
+  markBtn.type = 'button'; markBtn.className = 'km-markbtn'; markBtn.textContent = '✓✕ Mark for Auto';
+  markBtn.title = 'Choose which brushes Auto may use (✓) or must skip (✕)';
+  markBtn.addEventListener('click', () => setMarkMode(!markMode));
+  cats.appendChild(markBtn);
+  const bar = document.createElement('div');
+  bar.className = 'km-markbar'; bar.hidden = true;
+  const sum = document.createElement('span');
+  const mk = (label, title, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.title = title; b.addEventListener('click', fn); bar.appendChild(b); return b; };
+  bar.appendChild(sum);
+  const catSet = (v) => () => { for (const br of BRUSHES) if (br.cat === curCat) setMark(br.id, v); syncMarks(); };
+  mk('All ✓', 'Use every brush in this category', catSet(1));
+  mk('All ✕', 'Skip every brush in this category', catSet(-1));
+  mk('Clear', 'Clear the marks in this category', catSet(0));
+  mk('Clear all', 'Clear every mark in every category', () => { autoMarks = {}; store.set('autoMarks', autoMarks); syncMarks(); });
+  mk('Done', 'Back to picking a brush to draw with', () => setMarkMode(false)).className = 'km-done';
   const list = document.createElement('div');
   list.className = 'km-brushes';
-  grid.append(cats, list);
-  pickerEl = { cats, list, kit: k };
+  grid.append(cats, bar, list);
+  pickerEl = { cats, list, bar, sum, markBtn, kit: k };
   fillPicker();
 }
 function fillPicker() {
@@ -709,10 +756,17 @@ function fillPicker() {
     b.title = br.cat + ' · ' + br.name;
     const c = document.createElement('canvas'); c.width = TW; c.height = TH;
     const s = document.createElement('span'); s.textContent = br.name;
-    b.append(c, s);
-    b.addEventListener('click', () => applyBrush(br.id));
+    const badge = document.createElement('em'); badge.className = 'km-mark';
+    b.append(c, s, badge);
+    b.addEventListener('click', () => {
+      if (!markMode) { applyBrush(br.id); return; }
+      const v = autoMarks[br.id] || 0;
+      setMark(br.id, v === 0 ? 1 : v === 1 ? -1 : 0);
+      syncMarks();
+    });
     list.appendChild(b);
   }
+  syncMarks();
   queueThumbs();
 }
 function queueThumbs() {
@@ -898,7 +952,16 @@ async function autoGenerate() {
   }, rng);
   const base = snapshot();
   const cat = (BRUSH_BY_ID[activeBrush] || {}).cat || curCat;
-  const pool = v.autoBrush === 'any' ? BRUSHES : BRUSHES.filter((b) => b.cat === cat);
+  // ✓ marks: "My ✓ brushes" uses only those; ✕ marks are never used by any random mode
+  let pool = v.autoBrush === 'picked' ? BRUSHES.filter((b) => autoMarks[b.id] === 1)
+    : v.autoBrush === 'any' ? BRUSHES : BRUSHES.filter((b) => b.cat === cat);
+  pool = pool.filter((b) => autoMarks[b.id] !== -1);
+  if (v.autoBrush !== 'current' && !pool.length) {
+    if (replaced) doc.strokes.push(...replaced);
+    renderAll();
+    kit.toast(v.autoBrush === 'picked' ? 'No brushes marked ✓ yet: use Choose brushes…' : 'Every brush here is marked ✕');
+    return;
+  }
   const ax = doc.W / Math.min(doc.W, doc.H), ay = doc.H / Math.min(doc.W, doc.H);
   const made = [];
   const settingsFor = (br, sizeMul) => {
@@ -949,7 +1012,9 @@ async function autoGenerate() {
 // ───────────────────────── kit ─────────────────────────
 const appApi = {
   buildPicker, setTool, randomSwatches, openFile, removePhoto, clearDrawing, saveDrawing,
-  replay, recordLive, autoGenerate
+  replay, recordLive, autoGenerate,
+  chooseAutoBrushes() { kit.openSection('brushes', true); setMarkMode(true); },
+  autoBrushSummary() { const [y, n] = markCounts(null); return y + ' ✓ · ' + n + ' ✕'; }
 };
 let saveT = 0;
 const SECTION_DEFS = sections(appApi);

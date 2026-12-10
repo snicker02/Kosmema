@@ -78,7 +78,29 @@ body.tabbed .km-dicerow { display: flex; }
 .km-brush canvas { width: 100%; aspect-ratio: 144 / 88; border-radius: 5px; display: block; }
 .km-brush span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
 
+/* Auto brush marks */
+.km-cats button i { font-style: normal; font-size: 10px; opacity: .85; }
+.km-cats .km-markbtn { margin-left: auto; border-style: dashed; }
+.km-cats .km-markbtn.on { background: #2f6f4f; border-color: #2f6f4f; color: #ffffff; }
+.km-markbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 0 6px; padding: 5px 6px; border-radius: 7px;
+  background: #1d2a24; color: #b9d8c6; font: 11.5px system-ui, sans-serif; }
+.km-markbar[hidden] { display: none; }
+.km-markbar span { margin-right: auto; }
+.km-markbar button { height: 24px; padding: 0 8px; border-radius: 12px; border: 1px solid #2f4a3d; background: #22332b; color: #cfe6d8; font: 11px system-ui, sans-serif; cursor: pointer; }
+.km-markbar button.km-done { background: #2f6f4f; color: #ffffff; }
+.km-brush { position: relative; }
+.km-mark { position: absolute; top: 5px; right: 5px; display: none; width: 18px; height: 18px; border-radius: 9px;
+  font: 700 11px/18px system-ui, sans-serif; text-align: center; font-style: normal; color: #ffffff; pointer-events: none; }
+.km-brush[data-mark="yes"] .km-mark { display: block; background: #2e9d5b; }
+.km-brush[data-mark="yes"] .km-mark::before { content: "✓"; }
+.km-brush[data-mark="no"] .km-mark { display: block; background: #c0392b; }
+.km-brush[data-mark="no"] .km-mark::before { content: "✕"; }
+.km-brush[data-mark="no"] canvas { opacity: .35; }
+.km-brushes.marking .km-brush { border-style: dashed; }
+.km-brushes.marking .km-brush.on { box-shadow: none; border-color: #2d2f36; color: #c9cbd3; }
+
 @media (pointer: coarse) {
+  .km-markbar button { height: 32px; padding: 0 12px; font-size: 12.5px; }
   .km-cats button { height: 34px; padding: 0 12px; font-size: 13px; }
   .km-brush { font-size: 12px; padding: 4px; }
   .km-brushes { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
