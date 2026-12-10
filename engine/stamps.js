@@ -54,6 +54,9 @@ export class StrokeGen {
     const s = this.s;
     this.path = stroke.poly ? 'poly' : s.path;
     this.shapeId = SHAPE_ID[s.shape] != null ? SHAPE_ID[s.shape] : 0;
+    // shape sequence: the main shape plus Shape 2 / Shape 3, in order or at random ('none' leaves a gap)
+    this.seq = [this.shapeId].concat([s.shape2, s.shape3].filter((v) => v && v !== 'off').map((v) => (SHAPE_ID[v] != null ? SHAPE_ID[v] : -1)));
+    this.sn = 0;
     this.sym = symmetry(s, env.ax, env.ay);
     this.col0 = hexRgb(s.color);
     this.hsl0 = rgbHsl(this.col0);
@@ -162,14 +165,9 @@ export class StrokeGen {
       x += Math.cos(a) * m; y += Math.sin(a) * m;
     }
     if (s.grid) {
-      const c = Math.max(0.002, s.gridSize / 100);
-      const gx = Math.floor(x / c), gy = Math.floor(y / c);
-      x = (gx + 0.5) * c; y = (gy + 0.5) * c;
-      if (s.onePerCell) {
-        const key = gx + ',' + gy;
-        if (this.cells.has(key)) return;
-        this.cells.add(key);
-      }
+      const g = this._snap(x, y, s);
+      if (!g) return;          // that cell already has a stamp from this stroke
+      x = g[0]; y = g[1]; rot += g[2];
     }
     const base = this._base(r, dist, s.opacity * Math.min(1, sm(s.spdAlpha)));
     const wm = sm(s.spdWidth);
@@ -206,8 +204,56 @@ export class StrokeGen {
     this.centers.push([x, y]);
     if (this.centers.length > 1200) this.centers.splice(0, 400);
     if (!this.first) this.first = [x, y];
-    const shapes = noShape || this.shapeId < 0 ? [] : [[x, y, r, rot]];
+    let sid = this.shapeId;
+    if (this.seq.length > 1) {
+      sid = s.seqMode === 'random' ? this.seq[Math.floor(R() * this.seq.length)] : this.seq[this.sn % this.seq.length];
+      this.sn++;
+    }
+    const shapes = noShape || sid < 0 ? [] : [[x, y, r, rot, sid]];
     this._emit(segs, shapes, base, lw, wm, out, 0);
+  }
+
+  // grid snapping: square, hex (pointy-top rows), triangle (alternating up / down cells, down ones turned 180°)
+  // or polar (rings × spokes around the symmetry centre, shapes turned to face outward).
+  // Returns [x, y, extra rotation], or null when One per cell already filled that cell.
+  _snap(x, y, s) {
+    const c = Math.max(0.002, s.gridSize / 100), type = s.gridType || 'square';
+    let gx, gy, key, extra = 0;
+    if (type === 'hex') {
+      const h = c * Math.sqrt(3) / 2;
+      const rf = y / h, qf = x / c - rf / 2, sf = -qf - rf;
+      let q = Math.round(qf), r = Math.round(rf);
+      const sr = Math.round(sf), dq = Math.abs(q - qf), dr = Math.abs(r - rf), ds = Math.abs(sr - sf);
+      if (dq > dr && dq > ds) q = -r - sr; else if (dr > ds) r = -q - sr;
+      gx = c * (q + r / 2); gy = h * r; key = 'h' + q + ',' + r;
+    } else if (type === 'tri') {
+      const h = c * Math.sqrt(3) / 2, j0 = Math.floor(y / h), k0 = Math.floor((2 * x) / c);
+      let best = Infinity;
+      for (let j = j0 - 1; j <= j0 + 1; j++) for (let k = k0 - 2; k <= k0 + 2; k++) {
+        const up = (((k + j) % 2) + 2) % 2 === 0;
+        const cx = ((k + 1) * c) / 2, cy = j * h + (up ? (2 * h) / 3 : h / 3);
+        const d = (cx - x) * (cx - x) + (cy - y) * (cy - y);
+        if (d < best) { best = d; gx = cx; gy = cy; key = 't' + k + ',' + j; extra = up ? 0 : Math.PI; }
+      }
+    } else if (type === 'polar') {
+      const cx = s.symCx * this.env.ax, cy = s.symCy * this.env.ay;
+      const dx = x - cx, dy = y - cy, ring = Math.round(Math.hypot(dx, dy) / c);
+      if (ring === 0) { gx = cx; gy = cy; key = 'p0'; }
+      else {
+        const N = Math.max(3, Math.round(s.gridSpokes || 12)), st = (Math.PI * 2) / N;
+        const k = ((Math.round(Math.atan2(dy, dx) / st) % N) + N) % N, ang = k * st;
+        gx = cx + Math.cos(ang) * ring * c; gy = cy + Math.sin(ang) * ring * c;
+        key = 'p' + ring + ',' + k; extra = ang + Math.PI / 2;
+      }
+    } else {
+      const ix = Math.floor(x / c), iy = Math.floor(y / c);
+      gx = (ix + 0.5) * c; gy = (iy + 0.5) * c; key = ix + ',' + iy;
+    }
+    if (s.onePerCell) {
+      if (this.cells.has(key)) return null;
+      this.cells.add(key);
+    }
+    return [gx, gy, extra];
   }
 
   // stepped Deco frame: nested setback rectangles (one per Copy) with the shape as corner and centre ornaments
@@ -262,7 +308,7 @@ export class StrokeGen {
         out.segs.push({ k: 1, x: a[0], y: a[1], x2: b[0], y2: b[1], w: lw, col, a: base.a * g[4] });
       }
       for (const sh of shapes) {
-        const x = sh[0], y = sh[1], r = sh[2], rot = sh[3];
+        const x = sh[0], y = sh[1], r = sh[2], rot = sh[3], sid = sh[4] != null ? sh[4] : this.shapeId;
         const ux = Math.sin(rot), uy = -Math.cos(rot);     // the shape's "up"
         let off = 0;
         for (let j = 0; j < n; j++) {
@@ -272,8 +318,8 @@ export class StrokeGen {
           let rj0 = rot + (j * s.twist * Math.PI) / 180;
           if (T.m) rj0 = -rj0;   // M·R(θ) = R(−θ)·M, and the flip supplies the M
           out.shapes.push({
-            k: 0, x: c[0], y: c[1], r: rj, rot: rj0 + T.th, id: this.shapeId,
-            sides: this.shapeId === 20 ? this.rng() : s.sides, sp: s.sp, asp: s.aspect,
+            k: 0, x: c[0], y: c[1], r: rj, rot: rj0 + T.th, id: sid,
+            sides: sid === 20 ? this.rng() : s.sides, sp: s.sp, asp: s.aspect,
             wl: (s.outline / 1000) * wm, fa: s.fill ? s.fillA : 0, shade: s.shade,
             stripes: Math.max(1, Math.round(s.stripes || 1)), gap: s.stripeGap || 0, metal: s.metal || 0,
             col: this._color(base, j, c[0], c[1], rj), a: base.a, flip: T.m
@@ -312,7 +358,7 @@ export class StrokeGen {
 
 // the settings a stroke keeps (everything that shapes its stamps)
 export const STROKE_KEYS = [
-  'shape', 'path', 'spacing', 'count', 'nest', 'twist', 'stackY', 'aspect', 'sides', 'sp',
+  'shape', 'shape2', 'shape3', 'seqMode', 'lens', 'lensAmt', 'gridType', 'gridSpokes', 'path', 'spacing', 'count', 'nest', 'twist', 'stackY', 'aspect', 'sides', 'sp',
   'size', 'sizeJit', 'outline', 'stripes', 'stripeGap', 'lineW', 'fill', 'fillA', 'shade', 'metal',
   'angle', 'angleJit', 'randAngle', 'follow',
   'scatter', 'grid', 'gridSize', 'onePerCell', 'spdSize', 'spdWidth', 'spdAlpha', 'pressure', 'opacity',

@@ -6,13 +6,17 @@ Kosmema (Greek *κόσμημα*, "ornament") is a decorative sketching app for t
 
 ## Features
 
-- **119 brushes in 11 categories**: Art Deco, Circles, Blocks, Triangles, Polygons, Stars, Lines, Webs, Organic, Mosaic and Neon. Each one has a live preview. Picking a brush is only a starting point, and every setting stays editable.
+- **134 brushes in 12 categories** (plus **My brushes**): Art Deco, Lens, Circles, Blocks, Triangles, Polygons, Stars, Lines, Webs, Organic, Mosaic and Neon. Each one has a live preview. Picking a brush is only a starting point, and every setting stays editable.
 - **31 shapes**, including 10 Art Deco motifs (sunburst, fan / shell, ziggurat, stepped arch, chevron stack, fountain, lightning bolt, fluted column, lattice grille, keystone), each drawn as an anti-aliased signed distance field: circle, square, rounded square, polygon, star, sparkle, diamond, cross, heart, dome, arc, moon, leaf, flower, gear, spiral, dash, chevron, asterisk, drop and blob. Each shape can be outlined, filled or both, with nested copies that scale, twist and stack into tiers (Copy lift builds setback towers). Pinstripes give up to 4 parallel outlines, and Metal sheen shades shapes like gold or chrome inlay.
 - **Paths**: Art Deco frieze (a straight band of evenly repeated ornaments, locked to your first drag direction), Deco frame (drag a box to get nested stepped frames with corner and centre ornaments), Streamline speed lines (parallel strands), stamps, chains, rays from the start point, echo rays (every point of a stroke draws a line back to where the previous stroke ended, like Deco Sketch's Dot Lines Echo; New line starts fresh), webs that connect nearby stamps, fur, and polylines built by tapping points, with Close shape and New line.
 - **Dynamics**: draw speed can change the size, outline width and opacity, and pen pressure can change the size. There is also smoothing, size and angle jitter, random angle, follow-the-stroke, scatter, and grid snapping for mosaics.
 - **Color** can be solid, come from 5 swatches (20 palette presets, including Deco gold, Deco jade, Miami Deco and Chrome & navy, or set each one), step to the next swatch with every stroke and every polyline side (Deco Sketch's Color Cycle), cycle through hues, follow an Iris gradient along the stroke, or be sampled from a photo, at a single point or averaged under the shape. Sampling a photo turns it into a mosaic. You can also add hue and lightness jitter and pick colors with an eyedropper.
 - **Symmetry**: mirror left/right or top/bottom, four-way, radial, or kaleidoscope, with on-screen guides.
 - **Photo**: open, drop, paste or take a photo from the Shelf, then draw over it. You set how strongly the photo shows while you draw and in the export separately.
+- **Grid & guides**: Snap to grid with **square, hex, triangle or polar** grids (polar = rings × spokes around the symmetry centre, shapes turned to face outward; triangle cells alternate up / down), shown on screen while snapping (never exported). **Stroke guides**: Free, **Straight** (or hold Shift) and **Circle / arc** (drag from the centre; Arc sweep sets how much of the circle), with angle snap. Top-bar buttons and the G / L keys toggle them.
+- **Shape sequences**: Then shape 2 / Then shape 3 alternate shapes along a stroke, in order or at random; "Gap" leaves a space (beads, dot-dash, jewel chains).
+- **Lens stamps**: the fill of each shape shows the photo, transformed inside it: zoom, prism shift, mirror, rotate, invert, kaleido or swirl (Color → Lens, and the Lens brush category).
+- **My brushes**: ＋ Save brush stores the current look (shape, path, dynamics and colors) as your own brush with a thumbnail; Update, Rename, Delete, and Export / Import as a .json file to share or back up.
 - **Dice everywhere**: every palette header has a dice button that randomizes the whole section, and every subsection heading has one for just that group (on phones they sit at the top of each tab). The dice use sensible ranges and skip settings like smoothing and the symmetry centre, so a roll stays drawable. The dice on Brushes picks a random brush.
 - **Auto**: with a photo loaded, Generate traces evenly spaced lines along the photo's edges (or its overall flow) and draws them with the current brush or random brushes (from the current category, from all brushes, or only from the brushes you marked ✓; brushes marked ✕ are never used — mark them with Choose brushes… / "Mark for Auto" in the brush picker), colored from the photo or with the brush colors. An optional base layer (mosaic tiles, halftone, hex mosaic, stained glass, pointillism) lays a mosaic of the photo first. Each pass is one undo step, and Generate again swaps in a new variation (Undo brings the previous one back). Passes replay and record like hand-drawn strokes.
 - **Replay**: watch the drawing build up stroke by stroke, or record the replay or a live session as an MP4 or WebM video.
@@ -31,7 +35,8 @@ Kosmema is inspired by **Deco Sketch** by **Ben Guerrette** ([benguerrette.info]
 | Draw | drag | one finger |
 | Zoom | wheel | pinch |
 | Pan | Space + drag, middle or right drag, Shift + wheel | two fingers |
-| Tools | D draw · X erase · I eyedropper · H pan · 0 fit | top bar |
+| Tools | D draw · X erase · I eyedropper · H pan · 0 fit · G grid · L guide | top bar |
+| Straight line | hold Shift, or Guide → Straight | Line guide button |
 | Brush size | `[` `]` | Size & angle tab |
 | Clear drawing (keeps the photo) | Clear button · Delete | Clear button |
 | Polyline / echo | Enter closes · N starts a new line | Close shape / New line buttons |
@@ -59,6 +64,7 @@ The app uses WebGL1 and has no dependencies. Desktop and phone layouts come from
 
 ## Changelog
 
+- **1.5.0**: hex / triangle / polar grids with an on-screen grid; straight-line and circle / arc guides with angle snap (Shift = straight); shape sequences; lens stamps (photo inside shapes) and a Lens brush category; My brushes (save, update, rename, delete, export / import); new brushes Beads, Star & dot, Dot dash, Jewel chain, Triangle mosaic, Mandala, Petal rings; Hex mosaic now tiles on a true hex grid.
 - **1.4.0**: Auto brush picks: mark brushes ✓ (use) or ✕ (never use) in the picker; new "Random: my ✓ brushes" option; ✕ applies to every random mode.
 - **1.3.0**: dice on every section and subsection (curated random ranges; the top-bar Random uses them too); Auto section that traces the photo's contours with brushes, with an optional photo-mosaic base layer.
 - **1.2.2**: credit to Ben Guerrette for Deco Sketch, made with his blessing, in the README and the in-app help.

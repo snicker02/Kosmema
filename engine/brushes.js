@@ -6,11 +6,12 @@ export const BRUSH_DEFAULTS = {
   shape: 'circle', path: 'stamp', spacing: 100, count: 1, nest: 0.7, twist: 0, stackY: 0, aspect: 1, sides: 5, sp: 0.5,
   size: 6, sizeJit: 0, outline: 3, stripes: 1, stripeGap: 1.5, lineW: 2, fill: false, fillA: 1, shade: 1, metal: 0,
   angle: 0, angleJit: 0, randAngle: false, follow: false, scatter: 0,
-  grid: false, gridSize: 4, onePerCell: true,
+  grid: false, gridSize: 4, gridType: 'square', gridSpokes: 12, onePerCell: true,
+  shape2: 'off', shape3: 'off', seqMode: 'order', lens: 'off', lensAmt: 0.5,
   spdSize: 0, spdWidth: 0, spdAlpha: 0, opacity: 1, reach: 10, density: 0.3, blend: 'normal'
 };
 
-export const CATEGORIES = ['Art Deco', 'Circles', 'Blocks', 'Triangles', 'Polygons', 'Stars', 'Lines', 'Webs', 'Organic', 'Mosaic', 'Neon'];
+export const CATEGORIES = ['Art Deco', 'Lens', 'Circles', 'Blocks', 'Triangles', 'Polygons', 'Stars', 'Lines', 'Webs', 'Organic', 'Mosaic', 'Neon'];
 
 const B = [];
 const b = (cat, name, o) => B.push({ cat, name, id: (cat + '-' + name).toLowerCase().replace(/[^a-z0-9]+/g, '-'), set: o });
@@ -36,7 +37,19 @@ b('Art Deco', 'Keystones', { shape: 'keystone', sp: 0.4, fill: true, outline: 1.
 b('Art Deco', 'Deco frame', { ...F, shape: 'sunburst', sides: 7, sp: 0.4, metal: 0.5, path: 'frame', lineW: 1.5, count: 3, stripeGap: 1.5, size: 5 });
 b('Art Deco', 'Speed lines', { shape: 'none', path: 'speed', lineW: 1.3, stripes: 3, stripeGap: 1, spacing: 20 });
 b('Art Deco', 'Inlay rings', { ...M, outline: 1, stripes: 4, stripeGap: 2, fill: true, fillA: 0.18, metal: 0.8, spacing: 160, size: 9 });
+b('Art Deco', 'Jewel chain', { ...F, shape: 'diamond', shape2: 'circle', shape3: 'sparkle', sp: 0.35, metal: 0.55, path: 'chain', lineW: 1, spacing: 150, size: 5 });
 b('Art Deco', 'Diamond inlay', { ...M, shape: 'diamond', sp: 0.3, outline: 1.2, stripes: 3, stripeGap: 1.6, fill: true, fillA: 0.15, metal: 0.6, spacing: 170, size: 9 });
+
+// Lens (Fragment-style): the fill shows the photo, transformed inside each shape. Load a photo to see it.
+const LF = { fill: true, fillA: 1, outline: 1, shade: 1.4 };
+b('Lens', 'Prisms', { ...LF, shape: 'diamond', sp: 0.4, lens: 'shift', lensAmt: 0.5, randAngle: true, sizeJit: 0.4, scatter: 0.6, spacing: 120, size: 9 });
+b('Lens', 'Lens circles', { ...LF, lens: 'zoom', lensAmt: 0.6, outline: 1.5, spacing: 130, size: 10 });
+b('Lens', 'Mirror tiles', { ...LF, shape: 'square', lens: 'mirror', lensAmt: 0.2, grid: true, gridSize: 8, size: 10 });
+b('Lens', 'Negative stars', { ...LF, shape: 'star', sides: 5, sp: 0.5, lens: 'invert', lensAmt: 0.3, randAngle: true, spacing: 140, size: 9 });
+b('Lens', 'Kaleido gems', { ...LF, shape: 'poly', sides: 6, angle: 30, lens: 'kaleido', lensAmt: 0.3, grid: true, gridType: 'hex', gridSize: 8, size: 9.5 });
+b('Lens', 'Swirls', { ...LF, outline: 0, lens: 'swirl', lensAmt: 0.7, sizeJit: 0.5, spacing: 150, size: 10 });
+b('Lens', 'Turned shards', { ...LF, shape: 'poly', sides: 3, outline: 0.8, lens: 'rotate', lensAmt: 0.5, randAngle: true, scatter: 0.8, sizeJit: 0.5, spacing: 110, size: 9 });
+b('Lens', 'Prism frieze', { ...LF, shape: 'chevrons', sides: 3, sp: 0.6, lens: 'shift', lensAmt: 0.35, path: 'frieze', spacing: 100, size: 9 });
 
 // Circles
 b('Circles', 'Dots', { ...F, spacing: 150 });
@@ -49,6 +62,7 @@ b('Circles', 'Soap', { outline: 1.5, fill: true, fillA: 0.08, count: 2, nest: 0.
 b('Circles', 'Orbits', { outline: 1, count: 6, nest: 0.82, spacing: 300, sizeJit: 0.3 });
 b('Circles', 'Confetti', { ...F, size: 2.5, sizeJit: 0.8, scatter: 3, spacing: 70 });
 b('Circles', 'Slinky', { outline: 1.5, aspect: 0.45, follow: true, spacing: 14 });
+b('Circles', 'Beads', { ...F, shape2: 'diamond', path: 'chain', lineW: 1, sp: 0.4, spacing: 140, size: 4 });
 b('Circles', 'Target', { ...F, count: 5, nest: 0.78, shade: 1, spacing: 220 });
 
 // Blocks
@@ -95,6 +109,7 @@ b('Stars', 'Asterisks', { shape: 'asterisk', sides: 6, sp: 0.2, randAngle: true,
 b('Stars', 'Snowflakes', { shape: 'asterisk', sides: 6, sp: 0.1, count: 2, nest: 0.5, twist: 30, sizeJit: 0.5, scatter: 0.8, spacing: 160 });
 b('Stars', 'Star chain', { ...F, shape: 'star', sides: 5, sp: 0.5, path: 'chain', lineW: 1, spacing: 150 });
 b('Stars', 'Nested stars', { shape: 'star', sides: 6, sp: 0.5, outline: 1.5, count: 4, nest: 0.7, twist: 15, spacing: 170 });
+b('Stars', 'Star & dot', { ...F, shape: 'star', sides: 5, sp: 0.5, shape2: 'circle', spacing: 150 });
 b('Stars', 'Pinwheel', { shape: 'star', sides: 8, sp: 0.6, fill: true, outline: 1, shade: 0.4, count: 3, nest: 0.7, twist: 22.5, spacing: 150 });
 
 // Lines
@@ -112,6 +127,7 @@ b('Lines', 'Echo burst', { shape: 'none', path: 'echo', lineW: 1, spacing: 40 })
 b('Lines', 'Echo dots', { ...F, size: 1.5, path: 'echo', lineW: 0.8, spacing: 120 });
 b('Lines', 'Radiating', { ...F, size: 2, path: 'rays', lineW: 1.2, spacing: 60 });
 b('Lines', 'Radial arcs', { ...F, shape: 'arc', sp: 0.6, follow: true, angle: 90, path: 'chain', lineW: 1, spacing: 120, size: 7 });
+b('Lines', 'Dot dash', { ...F, shape: 'dash', shape2: 'circle', shape3: 'none', sp: 0.25, follow: true, spacing: 130, size: 4 });
 b('Lines', 'Arcs', { ...F, shape: 'arc', sp: 0.5, follow: true, spacing: 80 });
 
 // Webs
@@ -139,7 +155,10 @@ b('Organic', 'Vines', { shape: 'leaf', sp: 0.4, fill: true, outline: 0, follow: 
 b('Mosaic', 'Tiles', { ...F, shape: 'square', grid: true, gridSize: 3, size: 3.4 });
 b('Mosaic', 'Grout', { ...F, shape: 'square', grid: true, gridSize: 3, size: 3.6, sp: 0.2 });
 b('Mosaic', 'Halftone', { ...F, grid: true, gridSize: 2.5, size: 2.5 });
-b('Mosaic', 'Hex mosaic', { ...F, shape: 'poly', sides: 6, grid: true, gridSize: 3, size: 3.8, angle: 30 });
+b('Mosaic', 'Hex mosaic', { ...F, shape: 'poly', sides: 6, grid: true, gridType: 'hex', gridSize: 3, size: 3.55, angle: 30 });
+b('Mosaic', 'Triangle mosaic', { ...F, shape: 'poly', sides: 3, grid: true, gridType: 'tri', gridSize: 3.4, size: 4.05, angle: -90 });
+b('Mosaic', 'Mandala', { ...F, shape: 'flower', sides: 6, sp: 0.5, grid: true, gridType: 'polar', gridSize: 3, gridSpokes: 16, size: 3.2 });
+b('Mosaic', 'Petal rings', { shape: 'leaf', sp: 0.45, fill: true, outline: 1, shade: 0.5, grid: true, gridType: 'polar', gridSize: 3.5, gridSpokes: 24, size: 3.4 });
 b('Mosaic', 'Stained glass', { shape: 'square', fill: true, outline: 2.5, shade: 0.15, grid: true, gridSize: 5, size: 7 });
 b('Mosaic', 'Studs', { shape: 'rounded', sp: 0.2, fill: true, outline: 1, shade: 0.7, count: 2, nest: 0.6, grid: true, gridSize: 4, size: 5.6 });
 b('Mosaic', 'Diamond grid', { ...F, shape: 'diamond', sp: 0.5, grid: true, gridSize: 3, size: 3.2 });

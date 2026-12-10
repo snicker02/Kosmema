@@ -8,6 +8,7 @@
 .km-stage canvas#gl[data-tool="draw"], .km-stage canvas#gl[data-tool="erase"] { cursor: none; }
 @media (pointer: coarse) { .km-stage canvas#gl[data-tool] { cursor: default; } }
 
+.km-gridov { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .km-guides { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .km-guides line { stroke: rgba(255, 255, 255, 0.28); stroke-width: 1; stroke-dasharray: 5 5; --theme-keep: 1; }
 .km-guides circle { fill: none; stroke: rgba(255, 255, 255, 0.5); stroke-width: 1.2; --theme-keep: 1; }
@@ -78,6 +79,14 @@ body.tabbed .km-dicerow { display: flex; }
 .km-brush canvas { width: 100%; aspect-ratio: 144 / 88; border-radius: 5px; display: block; }
 .km-brush span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
 
+/* My brushes */
+.km-cats .km-savebtn { border-style: dashed; }
+.km-mybar { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 6px; }
+.km-mybar[hidden] { display: none; }
+.km-mybar button { height: 24px; padding: 0 9px; border-radius: 12px; border: 1px solid #2d2f36; background: #212228; color: #c9cbd3; font: 11px system-ui, sans-serif; cursor: pointer; }
+.km-mybar button:first-child { background: #e8a33d; border-color: #e8a33d; color: #1a1206; font-weight: 600; }
+.km-empty { grid-column: 1 / -1; margin: 6px 2px; color: #9a9da8; font: 12px system-ui, sans-serif; }
+
 /* Auto brush marks */
 .km-cats button i { font-style: normal; font-size: 10px; opacity: .85; }
 .km-cats .km-markbtn { margin-left: auto; border-style: dashed; }
@@ -100,7 +109,7 @@ body.tabbed .km-dicerow { display: flex; }
 .km-brushes.marking .km-brush.on { box-shadow: none; border-color: #2d2f36; color: #c9cbd3; }
 
 @media (pointer: coarse) {
-  .km-markbar button { height: 32px; padding: 0 12px; font-size: 12.5px; }
+  .km-markbar button, .km-mybar button { height: 32px; padding: 0 12px; font-size: 12.5px; }
   .km-cats button { height: 34px; padding: 0 12px; font-size: 13px; }
   .km-brush { font-size: 12px; padding: 4px; }
   .km-brushes { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }

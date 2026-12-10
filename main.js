@@ -1,17 +1,18 @@
 // Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
 // A spiritual successor to Deco Sketch by Ben Guerrette. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { Renderer } from './engine/gl.js?v=1.4.0';
-import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=1.4.0';
-import { Photo, decodeImage } from './engine/photo.js?v=1.4.0';
-import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=1.4.0';
-import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=1.4.0';
-import { buildField, traceLines } from './engine/auto.js?v=1.4.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=1.4.0';
-import { hexRgb, rgbHex, hslRgb, clamp, mulberry32 } from './engine/util.js?v=1.4.0';
+import { Renderer } from './engine/gl.js?v=1.5.0';
+import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=1.5.0';
+import { Photo, decodeImage } from './engine/photo.js?v=1.5.0';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=1.5.0';
+import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=1.5.0';
+import { buildField, traceLines } from './engine/auto.js?v=1.5.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=1.5.0';
+import { hexRgb, rgbHex, hslRgb, clamp, mulberry32 } from './engine/util.js?v=1.5.0';
 
-const APP = 'Kosmema', VERSION = '1.4.0';
+const APP = 'Kosmema', VERSION = '1.5.0';
 const $ = (id) => document.getElementById(id);
+const gridOv = $('gridov');
 const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
 const fileIn = $('file'), recBadge = $('recBadge'), recTime = $('recTime');
 const store = {
@@ -65,6 +66,8 @@ function env(W = doc.W, H = doc.H) {
   };
 }
 const blendOf = (st) => (st.tool === 'erase' ? 'erase' : st.s.blend || 'normal');
+const LENS_IDX = { zoom: 1, shift: 2, mirror: 3, rotate: 4, invert: 5, kaleido: 6, swirl: 7 };
+const lensOf = (st) => (photo && st.s.lens && LENS_IDX[st.s.lens] ? { mode: LENS_IDX[st.s.lens], amt: st.s.lensAmt, pm: photo.pm } : null);
 function snapshot() {
   const s = {};
   for (const k of STROKE_KEYS) { const v = kit.values[k]; s[k] = v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v; }
@@ -96,7 +99,7 @@ function rebuildCanvas() {
 function renderAll() {
   R.clear(R.art);
   const e = env();
-  for (const st of doc.strokes) R.drawStamps(new StrokeGen(st, e).all(), e.S, blendOf(st));
+  for (const st of doc.strokes) R.drawStamps(new StrokeGen(st, e).all(), e.S, blendOf(st), null, lensOf(st));
   requestDraw();
 }
 function compositeOpts(forExport) {
@@ -108,7 +111,7 @@ function compositeOpts(forExport) {
   };
 }
 
-let drawQueued = false, preview = null;
+let drawQueued = false, preview = null, previewSt = null;
 function requestDraw() { if (!drawQueued) { drawQueued = true; requestAnimationFrame(drawNow); } }
 function drawNow() {
   drawQueued = false;
@@ -116,7 +119,7 @@ function drawNow() {
   const o = compositeOpts(false);
   o.off = [view.ox, view.oy, view.z];
   R.composite(null, cv.width, cv.height, o);
-  if (preview && preview.length) R.overlay(preview, Math.min(doc.W, doc.H), view);
+  if (preview && preview.length) R.overlay(preview, Math.min(doc.W, doc.H), view, previewSt ? lensOf(previewSt) : null);
   if (liveRec) captureFrame();
 }
 
@@ -174,13 +177,44 @@ function startStroke(nx, ny, p) {
   if (curPoly) endPoly();
   const st = newStroke();
   doc.strokes.push(st);
-  live = { st, e: env(), t0: performance.now(), sm: [nx, ny], frame: st.s.path === 'frame' };
+  const guide = shiftDown ? 'line' : kit.get('guide');
+  live = { st, e: env(), t0: performance.now(), sm: [nx, ny], frame: st.s.path === 'frame', guide: st.s.path === 'frame' ? 'free' : guide, a: [nx, ny] };
   live.gen = new StrokeGen(st, live.e);
+  previewSt = st;
   pushPoint(nx, ny, p, 0);
   hideHint();
 }
+// straight line or circle / arc from the press point to the pointer, as evenly spaced points (made in su space)
+function guidePoints(mode, a, b) {
+  const e = live.e, ax = e.ax, ay = e.ay;
+  const x0 = a[0] * ax, y0 = a[1] * ay;
+  let dx = b[0] * ax - x0, dy = b[1] * ay - y0;
+  const len = Math.hypot(dx, dy);
+  let ang = Math.atan2(dy, dx);
+  const snap = +kit.get('angleSnap');
+  if (snap > 0) ang = Math.round(ang / ((snap * Math.PI) / 180)) * ((snap * Math.PI) / 180);
+  const pts = [], step = 0.004, speed = 0.6;
+  const push = (x, y, d) => pts.push(+(x / ax).toFixed(5), +(y / ay).toFixed(5), Math.round((d / speed) * 1000), 0.5);
+  if (len < 1e-4) { push(x0, y0, 0); return pts; }
+  if (mode === 'line') {
+    const n = Math.max(1, Math.ceil(len / step));
+    for (let i = 0; i <= n; i++) { const f = (i / n) * len; push(x0 + Math.cos(ang) * f, y0 + Math.sin(ang) * f, f); }
+  } else {
+    const sweep = (Math.min(360, Math.max(10, kit.get('arcSweep'))) * Math.PI) / 180;
+    const a0 = sweep >= Math.PI * 2 - 1e-3 ? ang : ang - sweep / 2;
+    const n = Math.max(24, Math.ceil((len * sweep) / step));
+    for (let i = 0; i <= n; i++) { const t = a0 + (sweep * i) / n; push(x0 + Math.cos(t) * len, y0 + Math.sin(t) * len, (len * sweep * i) / n); }
+  }
+  return pts;
+}
 function pushPoint(nx, ny, p, t) {
   const st = live.st;
+  if (live.guide === 'line' || live.guide === 'circle') {   // preview until release
+    st.pts = guidePoints(live.guide, live.a, [nx, ny]);
+    preview = st.pts.length >= 8 ? new StrokeGen(st, live.e).all() : null;
+    requestDraw();
+    return;
+  }
   if (live.frame) {   // a Deco frame only needs the two corners; show it as a preview until release
     if (st.pts.length >= 8) st.pts.length = 4;
     st.pts.push(+nx.toFixed(5), +ny.toFixed(5), Math.round(t), +p.toFixed(3));
@@ -189,24 +223,24 @@ function pushPoint(nx, ny, p, t) {
     return;
   }
   st.pts.push(+nx.toFixed(5), +ny.toFixed(5), Math.round(t), +p.toFixed(3));
-  R.drawStamps(live.gen.feed(st.pts.length >> 2), live.e.S, blendOf(st));
+  R.drawStamps(live.gen.feed(st.pts.length >> 2), live.e.S, blendOf(st), null, lensOf(st));
   requestDraw();
 }
 function moveStroke(nx, ny, p, time) {
   if (!live) return;
-  if (live.frame) { pushPoint(nx, ny, p, time - live.t0); return; }
+  if (live.frame || live.guide !== 'free') { pushPoint(nx, ny, p, time - live.t0); return; }
   const sm = kit.get('smooth'), k = 1 - sm;
   live.sm[0] += (nx - live.sm[0]) * k; live.sm[1] += (ny - live.sm[1]) * k;
   pushPoint(live.sm[0], live.sm[1], p, time - live.t0);
 }
 function endStroke(nx, ny, p, time) {
   if (!live) return;
-  if (live.frame) {
+  if (live.frame || live.guide !== 'free') {
     if (nx != null) pushPoint(nx, ny, p, time - live.t0);
     preview = null;
     const made = live.st.pts.length >= 8 ? new StrokeGen(live.st, live.e).all() : [];
     if (!made.length) { cancelStroke(); return; }
-    R.drawStamps(made, live.e.S, blendOf(live.st));
+    R.drawStamps(made, live.e.S, blendOf(live.st), null, lensOf(live.st));
     requestDraw();
   } else if (nx != null && kit.get('smooth') > 0.05) {
     const pts = live.st.pts, n = pts.length;
@@ -244,7 +278,7 @@ function drawVertex(st, pt) {
   const e = env(), g = new StrokeGen(st, e), n = st.pts.length >> 2;
   g.feed(n);
   st.pts.push(...pt);
-  R.drawStamps(g.feed(n + 1), e.S, blendOf(st));
+  R.drawStamps(g.feed(n + 1), e.S, blendOf(st), null, lensOf(st));
   requestDraw();
 }
 function closePoly() {
@@ -265,6 +299,7 @@ function polyPreview(nx, ny) {
   const tmp = Object.assign({}, base, { pts: base.pts.concat([nx, ny, 0, 0.5]) });
   const g = new StrokeGen(tmp, env()), n = base.pts.length >> 2;
   g.feed(n);
+  previewSt = tmp;
   preview = tool === 'erase' ? g.feed(n + 1).map((s) => Object.assign({}, s, { col: [1, 0.3, 0.3], a: 0.5 })) : g.feed(n + 1);
   requestDraw();
 }
@@ -310,6 +345,7 @@ function clearDrawing() {
 
 // ───────────────────────── pointer input ─────────────────────────
 const pointers = new Map();
+let shiftDown = false;
 let gesture = null, spaceDown = false, lastTap = { t: 0, x: 0, y: 0, used: false };
 cv.addEventListener('contextmenu', (e) => e.preventDefault());
 cv.addEventListener('pointerdown', (e) => {
@@ -343,6 +379,7 @@ cv.addEventListener('pointerdown', (e) => {
   if (tool === 'pick') { pickColor(sx, sy); gesture = null; return; }
   if (polyMode()) { gesture = { type: 'poly' }; polyPreview(nx, ny); return; }
   gesture = { type: 'draw' };
+  shiftDown = e.shiftKey;
   startStroke(nx, ny, e.pointerType === 'pen' ? e.pressure : 0.5);
 });
 cv.addEventListener('pointermove', (e) => {
@@ -429,8 +466,61 @@ function updateCursor() {
 }
 
 // symmetry guides (DOM overlay, never exported)
+// visible grid (page only, never exported): square lines, hex cells, triangle lattice, or polar rings and spokes
+function drawGridOverlay() {
+  const r = stage.getBoundingClientRect(), d = dpr();
+  const W = Math.max(1, Math.round(r.width * d)), H = Math.max(1, Math.round(r.height * d));
+  if (gridOv.width !== W || gridOv.height !== H) { gridOv.width = W; gridOv.height = H; }
+  const g = gridOv.getContext('2d');
+  g.clearRect(0, 0, W, H);
+  if (!kit || !kit.get('grid') || !kit.get('gridShow')) return;
+  const S = Math.min(doc.W, doc.H), z = view.z, c = (kit.get('gridSize') / 100) * S * z;
+  const ox = view.ox, oy = view.oy, aw = doc.W * z, ah = doc.H * z, type = kit.get('gridType');
+  if (c < 5) return;   // denser than this would just be a grey wash
+  g.save();
+  g.beginPath(); g.rect(ox, oy, aw, ah); g.clip();
+  g.strokeStyle = 'rgba(255,255,255,0.17)'; g.lineWidth = Math.max(1, d * 0.8);
+  g.beginPath();
+  if (type === 'hex') {
+    const h = (c * Math.sqrt(3)) / 2, R = c / Math.sqrt(3);
+    for (let j = -1; j <= ah / h + 1; j++) {
+      for (let q = Math.floor(-j / 2) - 1; q <= aw / c - j / 2 + 1; q++) {
+        const sx = ox + c * (q + j / 2), sy = oy + h * j;
+        for (let k = 0; k <= 6; k++) {
+          const a = Math.PI / 6 + (k * Math.PI) / 3, px = sx + Math.cos(a) * R, py = sy + Math.sin(a) * R;
+          if (k) g.lineTo(px, py); else g.moveTo(px, py);
+        }
+      }
+    }
+  } else if (type === 'tri') {
+    const h = (c * Math.sqrt(3)) / 2, L = (aw + ah) * 2;
+    for (let j = 0; j <= ah / h + 1; j++) { g.moveTo(ox, oy + j * h); g.lineTo(ox + aw, oy + j * h); }
+    const nMax = Math.ceil(aw / c + ah / h) + 2;
+    for (let n = -nMax; n <= nMax; n++) {
+      const x0 = ox + c / 2 + n * c;
+      g.moveTo(x0, oy); g.lineTo(x0 - 0.5 * L, oy + 0.866 * L);
+      g.moveTo(x0, oy); g.lineTo(x0 + 0.5 * L, oy + 0.866 * L);
+      g.moveTo(x0, oy); g.lineTo(x0 + 0.5 * L, oy - 0.866 * L);
+      g.moveTo(x0, oy); g.lineTo(x0 - 0.5 * L, oy - 0.866 * L);
+    }
+  } else if (type === 'polar') {
+    const cx = ox + kit.get('symCx') * aw, cy = oy + kit.get('symCy') * ah, maxR = Math.hypot(aw, ah);
+    const N = Math.max(3, Math.round(kit.get('gridSpokes'))), st = (Math.PI * 2) / N;
+    for (let i = 0; (i + 0.5) * c < maxR; i++) { g.moveTo(cx + (i + 0.5) * c, cy); g.arc(cx, cy, (i + 0.5) * c, 0, Math.PI * 2); }
+    for (let k = 0; k < N; k++) {
+      const a = (k + 0.5) * st;
+      g.moveTo(cx + Math.cos(a) * 0.5 * c, cy + Math.sin(a) * 0.5 * c); g.lineTo(cx + Math.cos(a) * maxR, cy + Math.sin(a) * maxR);
+    }
+  } else {
+    for (let x = ox; x <= ox + aw + 0.5; x += c) { g.moveTo(x, oy); g.lineTo(x, oy + ah); }
+    for (let y = oy; y <= oy + ah + 0.5; y += c) { g.moveTo(ox, y); g.lineTo(ox + aw, y); }
+  }
+  g.stroke();
+  g.restore();
+}
 function updateGuides() {
   if (!kit) return;
+  drawGridOverlay();
   const sym = kit.get('sym');
   if (sym === 'none' || !kit.get('symGuide')) { guides.innerHTML = ''; return; }
   const d = dpr(), z = view.z / d, ox = view.ox / d, oy = view.oy / d;
@@ -464,7 +554,20 @@ function setTool(t) {
   cv.dataset.tool = t;
   updateCursor();
 }
-let polyClose, polyNew;
+let polyClose, polyNew, gridBtn, guideBtn;
+const GUIDE_LABEL = { free: 'Free', line: 'Line', circle: 'Arc' };
+function cycleGuide() {
+  const order = ['free', 'line', 'circle'], v = kit.get('guide');
+  kit.set('guide', order[(order.indexOf(v) + 1) % 3]); kit.commit();
+  kit.toast('Guide: ' + { free: 'free drawing', line: 'straight lines', circle: 'circles and arcs (drag from the centre)' }[kit.get('guide')]);
+}
+function syncTopToggles() {
+  if (!gridBtn) return;
+  gridBtn.classList.toggle('on', !!kit.get('grid'));
+  const g = kit.get('guide');
+  guideBtn.innerHTML = SnickerKit.icon(g === 'circle' ? 'curve' : g === 'line' ? 'swap' : 'brush') + '<span>' + GUIDE_LABEL[g] + '</span>';
+  guideBtn.classList.toggle('on', g !== 'free');
+}
 function syncPolyButtons() {
   if (!polyClose) return;
   const path = kit.get('path'), on = path === 'poly', echo = path === 'echo';
@@ -507,7 +610,10 @@ function openFile(kind) {
 fileIn.addEventListener('change', () => { const f = fileIn.files[0]; if (f) openAny(f); });
 async function openAny(f) {
   if (/json/i.test(f.type) || /\.json$/i.test(f.name)) {
-    try { await loadDrawing(JSON.parse(await f.text())); } catch (e) { kit.toast('Not a Kosmema drawing: ' + e.message); }
+    try {
+      const j = JSON.parse(await f.text());
+      if (j && j.app === APP && j.kind === 'brushes') importMyBrushes(j); else await loadDrawing(j);
+    } catch (e) { kit.toast('Not a Kosmema drawing or brushes file: ' + e.message); }
   } else if (/^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp|avif|heic)$/i.test(f.name)) loadPhoto(f);
   else kit.toast('Drop an image or a Kosmema drawing (.json)');
 }
@@ -571,7 +677,7 @@ window.addEventListener('beforeunload', (e) => { if (dirty && doc.strokes.length
 // ───────────────────────── export ─────────────────────────
 function drawAllInto(target) {
   const e = env(target.w, target.h);
-  for (const st of doc.strokes) R.drawStamps(new StrokeGen(st, e).all(), e.S, blendOf(st), target);
+  for (const st of doc.strokes) R.drawStamps(new StrokeGen(st, e).all(), e.S, blendOf(st), target, lensOf(st));
 }
 async function renderBlob(w, h, mime, q) {
   const px = R.renderPixels(w, h, drawAllInto, compositeOpts(true));
@@ -653,7 +759,7 @@ async function replay(record) {
       const s = doc.strokes[st.si];
       if (!st.gen) st.gen = new StrokeGen(s, st.e);
       const before = st.gen.i, need = Math.min(st.gen.count(), before + (target - st.fed));
-      R.drawStamps(st.gen.feed(need), st.e.S, blendOf(s));
+      R.drawStamps(st.gen.feed(need), st.e.S, blendOf(s), null, lensOf(s));
       st.fed += st.gen.i - before;
       if (st.gen.done()) { st.si++; st.gen = null; }
     }
@@ -677,8 +783,68 @@ function stopReplay() {
 }
 
 // ───────────────────────── brush picker ─────────────────────────
+// My brushes: saved settings (shape, path, dynamics and colors) kept in this browser; export / import as JSON
+const MY = 'My brushes';
+let myBrushes = (store.get('myBrushes', []) || []).filter((b) => b && b.id && b.set);
+const MY_KEYS = Object.keys(BRUSH_DEFAULTS).concat(['size', 'cmode', 'color', 's1', 's2', 's3', 's4', 's5', 'palette', 'cycle', 'grad', 'gradLen',
+  'hueJit', 'litJit', 'sample', 'sym', 'symN']);
+const allBrushes = () => myBrushes.concat(BRUSHES);
+const getBrush = (id) => BRUSH_BY_ID[id] || myBrushes.find((b) => b.id === id);
+const pickerCats = () => [MY].concat(CATEGORIES);
+function saveMyBrushes() { store.set('myBrushes', myBrushes); }
+function brushSnapshot() {
+  const set = {};
+  for (const k of MY_KEYS) { const v = kit.values[k]; if (v !== undefined) set[k] = v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v; }
+  return set;
+}
+function saveCurrentAsBrush() {
+  const name = (window.prompt('Name this brush', 'My brush ' + (myBrushes.length + 1)) || '').trim();
+  if (!name) return;
+  const b = { cat: MY, name: name.slice(0, 40), id: 'my-' + Date.now().toString(36), set: brushSnapshot(), mine: true };
+  myBrushes.push(b); saveMyBrushes();
+  activeBrush = b.id; store.set('brush', b.id);
+  curCat = MY; store.set('cat', MY); fillPicker();
+  kit.toast('Saved "' + b.name + '" to My brushes');
+}
+function myActive() {
+  const b = myBrushes.find((x) => x.id === activeBrush);
+  if (!b) kit.toast('Pick one of your brushes first');
+  return b;
+}
+function renameMyBrush() {
+  const b = myActive(); if (!b) return;
+  const name = (window.prompt('Rename brush', b.name) || '').trim();
+  if (name) { b.name = name.slice(0, 40); saveMyBrushes(); fillPicker(); }
+}
+function updateMyBrush() {
+  const b = myActive(); if (!b) return;
+  b.set = brushSnapshot(); saveMyBrushes(); fillPicker();
+  kit.toast('Updated "' + b.name + '" with the current settings');
+}
+function deleteMyBrush() {
+  const b = myActive(); if (!b) return;
+  if (!window.confirm('Delete "' + b.name + '"?')) return;
+  myBrushes = myBrushes.filter((x) => x !== b); saveMyBrushes();
+  delete autoMarks[b.id]; store.set('autoMarks', autoMarks);
+  activeBrush = ''; fillPicker();
+}
+function exportMyBrushes() {
+  if (!myBrushes.length) { kit.toast('No brushes of your own yet'); return; }
+  download(new Blob([JSON.stringify({ app: APP, kind: 'brushes', version: VERSION, brushes: myBrushes })], { type: 'application/json' }), APP + ' brushes.json');
+}
+function importMyBrushes(j) {
+  const list = (j.brushes || []).filter((b) => b && b.name && b.set && typeof b.set === 'object');
+  let n = 0;
+  for (const b of list) {
+    const clash = myBrushes.some((x) => x.id === b.id) || !/^my-/.test(b.id || '');
+    myBrushes.push({ cat: MY, name: String(b.name).slice(0, 40), id: clash ? 'my-' + Date.now().toString(36) + '-' + (n++) : b.id, set: b.set, mine: true });
+  }
+  saveMyBrushes(); curCat = MY; store.set('cat', MY); fillPicker();
+  kit.toast('Imported ' + list.length + ' brush' + (list.length === 1 ? '' : 'es'));
+}
+
 let activeBrush = store.get('brush', DEFAULT_BRUSH);
-let curCat = store.get('cat', (BRUSH_BY_ID[activeBrush] || BRUSHES[0]).cat);
+let curCat = store.get('cat', (getBrush(activeBrush) || BRUSHES[0]).cat);
 let pickerEl = null, thumbJob = 0;
 const TW = 144, TH = 88;
 // Auto brush picks: per brush ✓ (use) or ✕ (never use); marked in the picker while "Mark for Auto" is on
@@ -687,7 +853,7 @@ let markMode = false;
 function setMark(id, v) { if (v) autoMarks[id] = v; else delete autoMarks[id]; store.set('autoMarks', autoMarks); }
 function markCounts(cat) {
   let y = 0, n = 0;
-  for (const b of BRUSHES) if (!cat || b.cat === cat) { if (autoMarks[b.id] === 1) y++; else if (autoMarks[b.id] === -1) n++; }
+  for (const b of allBrushes()) if (!cat || b.cat === cat) { if (autoMarks[b.id] === 1) y++; else if (autoMarks[b.id] === -1) n++; }
   return [y, n];
 }
 function setMarkMode(on) {
@@ -716,7 +882,7 @@ function buildPicker(grid, k) {
   grid.classList.add('km-pick-grid');
   const cats = document.createElement('div');
   cats.className = 'km-cats';
-  for (const c of CATEGORIES) {
+  for (const c of pickerCats()) {
     const b = document.createElement('button');
     b.type = 'button'; b.dataset.cat = c; b.innerHTML = c + '<i></i>';
     b.addEventListener('click', () => { curCat = c; store.set('cat', c); fillPicker(); });
@@ -727,21 +893,35 @@ function buildPicker(grid, k) {
   markBtn.title = 'Choose which brushes Auto may use (✓) or must skip (✕)';
   markBtn.addEventListener('click', () => setMarkMode(!markMode));
   cats.appendChild(markBtn);
+  const saveBtn = document.createElement('button');
+  saveBtn.type = 'button'; saveBtn.className = 'km-savebtn'; saveBtn.textContent = '＋ Save brush';
+  saveBtn.title = 'Save the current settings (shape, path, dynamics, colors) as a brush in My brushes';
+  saveBtn.addEventListener('click', saveCurrentAsBrush);
+  cats.appendChild(saveBtn);
   const bar = document.createElement('div');
   bar.className = 'km-markbar'; bar.hidden = true;
   const sum = document.createElement('span');
   const mk = (label, title, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.title = title; b.addEventListener('click', fn); bar.appendChild(b); return b; };
   bar.appendChild(sum);
-  const catSet = (v) => () => { for (const br of BRUSHES) if (br.cat === curCat) setMark(br.id, v); syncMarks(); };
+  const catSet = (v) => () => { for (const br of allBrushes()) if (br.cat === curCat) setMark(br.id, v); syncMarks(); };
   mk('All ✓', 'Use every brush in this category', catSet(1));
   mk('All ✕', 'Skip every brush in this category', catSet(-1));
   mk('Clear', 'Clear the marks in this category', catSet(0));
   mk('Clear all', 'Clear every mark in every category', () => { autoMarks = {}; store.set('autoMarks', autoMarks); syncMarks(); });
   mk('Done', 'Back to picking a brush to draw with', () => setMarkMode(false)).className = 'km-done';
+  const mybar = document.createElement('div');
+  mybar.className = 'km-mybar';
+  const mb = (label, title, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.title = title; b.addEventListener('click', fn); mybar.appendChild(b); };
+  mb('＋ Save current', 'Save the current settings as a new brush', saveCurrentAsBrush);
+  mb('Update', 'Overwrite the selected brush with the current settings', updateMyBrush);
+  mb('Rename', 'Rename the selected brush', renameMyBrush);
+  mb('Delete', 'Delete the selected brush', deleteMyBrush);
+  mb('Export', 'Save all your brushes to a .json file', exportMyBrushes);
+  mb('Import', 'Load brushes from a Kosmema brushes .json file', () => openFile('drawing'));
   const list = document.createElement('div');
   list.className = 'km-brushes';
-  grid.append(cats, bar, list);
-  pickerEl = { cats, list, bar, sum, markBtn, kit: k };
+  grid.append(cats, bar, mybar, list);
+  pickerEl = { cats, list, bar, mybar, sum, markBtn, kit: k };
   fillPicker();
 }
 function fillPicker() {
@@ -749,7 +929,14 @@ function fillPicker() {
   for (const b of pickerEl.cats.children) b.classList.toggle('on', b.dataset.cat === curCat);
   const list = pickerEl.list;
   list.innerHTML = '';
-  const items = BRUSHES.filter((b) => b.cat === curCat);
+  const items = allBrushes().filter((b) => b.cat === curCat);
+  pickerEl.mybar.hidden = curCat !== MY;
+  if (curCat === MY && !items.length) {
+    const p = document.createElement('p');
+    p.className = 'km-empty';
+    p.textContent = 'No brushes of your own yet. Set up a look you like, then press ＋ Save brush.';
+    list.appendChild(p);
+  }
   for (const br of items) {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'km-brush' + (br.id === activeBrush ? ' on' : ''); b.dataset.id = br.id;
@@ -807,11 +994,12 @@ function thumbStroke(br, k) {
   return { tool: 'draw', s, seed: 12345, pts, poly, closed: false, ci };
 }
 function drawThumb(btn) {
-  const br = BRUSH_BY_ID[btn.dataset.id], k = pickerEl.kit;
+  const br = getBrush(btn.dataset.id), k = pickerEl.kit;
+  if (!br) return;
   const st = thumbStroke(br, k);
   const o = { bg: hexRgb(k.values.bg), photoA: 0, pm: [1, 1, 0, 0], paste: [0, 0, 0] };
   try {
-    const px = R.renderPixels(TW, TH, (t) => { const e = env(TW, TH); R.drawStamps(new StrokeGen(st, e).all(), e.S, blendOf(st), t); }, o);
+    const px = R.renderPixels(TW, TH, (t) => { const e = env(TW, TH); R.drawStamps(new StrokeGen(st, e).all(), e.S, blendOf(st), t, lensOf(st)); }, o);
     btn.firstChild.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer), TW, TH), 0, 0);
   } catch (e) { /* lost context etc. */ }
 }
@@ -819,10 +1007,11 @@ const THUMB_KEYS = new Set(['palette', 'cmode', 'color', 's1', 's2', 's3', 's4',
 let thumbT = 0;
 
 function applyBrush(id) {
-  const br = BRUSH_BY_ID[id]; if (!br) return;
+  const br = getBrush(id); if (!br) return;
   const vals = Object.assign({}, BRUSH_DEFAULTS, br.set);
   if (br.set.size == null) delete vals.size;
-  if (br.set.sym) store.set('brushSym', true);
+  if (br.mine) store.set('brushSym', false);   // your own brush keeps exactly the symmetry it was saved with
+  else if (br.set.sym) store.set('brushSym', true);
   else if (store.get('brushSym', false)) { vals.sym = 'none'; store.set('brushSym', false); }   // undo a Deco brush's mirror
   for (const key in vals) kit.set(key, vals[key]);
   kit.commit();
@@ -872,6 +1061,9 @@ function randomFixups(touched) {
   if (t('cmode') && k.get('cmode') === 'photo' && !photo) k.set('cmode', 'swatch');
   if (t('blend') && Math.random() < 0.6) k.set('blend', 'normal');
   if (t('sym') && Math.random() < 0.35) k.set('sym', 'none');
+  if (t('lens') && Math.random() < 0.7) k.set('lens', 'off');
+  if (t('shape2') && Math.random() < 0.6) { k.set('shape2', 'off'); k.set('shape3', 'off'); }
+  if (t('shape3') && k.get('shape2') === 'off') k.set('shape3', 'off');
   if (t('outline') && !k.get('fill') && k.get('outline') < 0.6) k.set('outline', 1.5);
   if (t('spacing') && k.get('grid')) k.set('gridSize', clamp(k.get('size'), 2, 8));
 }
@@ -884,7 +1076,7 @@ function randomizeGroups(list, sectionWide) {
   activeBrush = ''; if (pickerEl) for (const b of pickerEl.list.children) b.classList.remove('on');
 }
 function randomBrush() {
-  const br = BRUSHES[Math.floor(Math.random() * BRUSHES.length)];
+  const pool = allBrushes(), br = pool[Math.floor(Math.random() * pool.length)];
   curCat = br.cat; store.set('cat', curCat); fillPicker();
   applyBrush(br.id);
   kit.toast('Brush: ' + br.cat + ' · ' + br.name);
@@ -951,10 +1143,11 @@ async function autoGenerate() {
     mode: v.autoFollow, maxLines: v.autoLines, gap: v.autoGap / 100, minLen: v.autoMin / 100, maxLen: v.autoMax / 100, edge: v.autoEdge
   }, rng);
   const base = snapshot();
-  const cat = (BRUSH_BY_ID[activeBrush] || {}).cat || curCat;
+  const cat = (getBrush(activeBrush) || {}).cat || curCat;
   // ✓ marks: "My ✓ brushes" uses only those; ✕ marks are never used by any random mode
-  let pool = v.autoBrush === 'picked' ? BRUSHES.filter((b) => autoMarks[b.id] === 1)
-    : v.autoBrush === 'any' ? BRUSHES : BRUSHES.filter((b) => b.cat === cat);
+  const every = allBrushes();
+  let pool = v.autoBrush === 'picked' ? every.filter((b) => autoMarks[b.id] === 1)
+    : v.autoBrush === 'any' ? every : every.filter((b) => b.cat === cat);
   pool = pool.filter((b) => autoMarks[b.id] !== -1);
   if (v.autoBrush !== 'current' && !pool.length) {
     if (replaced) doc.strokes.push(...replaced);
@@ -1038,7 +1231,7 @@ kit = SnickerKit.create({
     extra: [{ label: 'Save drawing (.json)', run: saveDrawing }]
   },
   keys: [['D / X / I / H', 'Draw · Erase · Eyedropper · Pan'], ['Delete', 'Clear the drawing (keeps the photo)'], ['Space (hold)', 'Pan while held'], ['[  ]', 'Brush size'],
-    ['0', 'Fit the canvas in the view'], ['Enter', 'Close the polyline'], ['N', 'New line (polyline / echo)'], ['Wheel / pinch', 'Zoom; Shift+wheel or two fingers pan']],
+    ['0', 'Fit the canvas in the view'], ['Enter', 'Close the polyline'], ['N', 'New line (polyline / echo)'], ['G', 'Snap to grid on / off'], ['L', 'Guide: free / line / arc'], ['Shift (hold)', 'Straight line, snapped to the angle step'], ['Wheel / pinch', 'Zoom; Shift+wheel or two fingers pan']],
   about: 'Every stroke lays down shapes: stamps, chains, rays, webs and mosaics, in the spirit of Deco Sketch by Ben Guerrette (benguerrette.info), which inspired this app and is honored here with his blessing. Pick a brush, draw on the paper or on a photo (Photo color turns a picture into a mosaic of shapes). Settings apply to new strokes. Export renders the strokes again at any size, so they stay sharp. Save drawing keeps the strokes so you can replay them, record the replay as a video, or re-colour them from a different photo. Created with help from Claude AI.',
   onChange(id, v) {
     if (id === 'palette') { const pal = PALETTES.find((x) => x[0] === v); if (pal) { pal[1].forEach((c, i) => kit.set('s' + (i + 1), c)); if (kit.get('cmode') === 'solid' || kit.get('cmode') === 'photo') kit.set('cmode', 'swatch'); } }
@@ -1048,6 +1241,8 @@ kit = SnickerKit.create({
     else if (id === 'size' || id === 'shape') updateCursor();
     else if (id === 'path') { if (v !== 'poly') endPoly(); syncPolyButtons(); }
     else if (id === 'sym' || id === 'symN' || id === 'symCx' || id === 'symCy' || id === 'symGuide') updateGuides();
+    if (id === 'grid' || id === 'gridType' || id === 'gridSize' || id === 'gridSpokes' || id === 'gridShow' || id === 'symCx' || id === 'symCy') drawGridOverlay();
+    if (id === 'grid' || id === 'guide') syncTopToggles();
     if (THUMB_KEYS.has(id)) { clearTimeout(thumbT); thumbT = setTimeout(queueThumbs, 250); }
     clearTimeout(saveT); saveT = setTimeout(() => store.set('settings', kit.values), 400);
   }
@@ -1073,6 +1268,15 @@ for (const [id, label, tip, icon] of TOOL_DEFS) {
   clr.innerHTML = SVG('<path d="M2.5 4.5h11M6 4.5V2.5h4v2M4 4.5l.8 9h6.4l.8-9M6.8 7v4.5M9.2 7v4.5"/>') + '<span>Clear</span>';
   clr.addEventListener('click', clearDrawing);
   kit.addTop(clr);
+  gridBtn = document.createElement('button');
+  gridBtn.type = 'button'; gridBtn.title = 'Snap to grid on / off (G). Grid type and size: Grid & guides';
+  gridBtn.innerHTML = SnickerKit.icon('tidy'); gridBtn.setAttribute('aria-label', 'Grid'); gridBtn.classList.add('sk-icon-only');
+  gridBtn.addEventListener('click', () => { kit.set('grid', !kit.get('grid')); kit.commit(); });
+  kit.addTop(gridBtn);
+  guideBtn = document.createElement('button');
+  guideBtn.type = 'button'; guideBtn.title = 'Stroke guide: Free / Straight line / Circle or arc (L). Hold Shift for a straight line.';
+  guideBtn.addEventListener('click', cycleGuide);
+  kit.addTop(guideBtn);
   polyClose = document.createElement('button');
   polyClose.type = 'button'; polyClose.title = 'Close the polyline back to its first point (Enter)';
   polyClose.innerHTML = SnickerKit.icon('shape') + '<span>Close shape</span>';
@@ -1097,6 +1301,7 @@ loading = false;
 kit.commit();
 setTool('draw');
 syncPolyButtons();
+syncTopToggles();
 rebuildCanvas();
 resize();
 syncHistory();
@@ -1117,6 +1322,8 @@ document.addEventListener('keydown', (e) => {
   else if (k === ']') { kit.set('size', kit.get('size') * 1.15); kit.commit(); }
   else if (k === 'Enter' && curPoly) { if (t && t.tagName === 'BUTTON') return; e.preventDefault(); closePoly(); }
   else if (k === 'n' || k === 'N') { endPoly(); kit.toast('New line'); }
+  else if (k === 'g' || k === 'G') { kit.set('grid', !kit.get('grid')); kit.commit(); kit.toast('Snap to grid ' + (kit.get('grid') ? 'on' : 'off')); }
+  else if (k === 'l' || k === 'L') cycleGuide();
   else if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); clearDrawing(); }
 });
 document.addEventListener('keyup', (e) => { if (e.key === ' ') { spaceDown = false; delete cv.dataset.space; } });

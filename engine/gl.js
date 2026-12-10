@@ -5,7 +5,7 @@ import { STAMP_VS, STAMP_FS, VIEW_VS, VIEW_FS } from './shaders.js';
 import { SEGMENT_ID } from './util.js';
 
 const MAXQ = 16000;          // quads per draw call (Uint16 indices)
-const FPV = 20;              // floats per vertex
+const FPV = 22;              // floats per vertex
 const PAD = 1.5;             // anti-alias margin in pixels
 
 function compile(gl, type, src) {
@@ -32,8 +32,8 @@ export class Renderer {
     this.gl = gl; this.canvas = canvas;
     this.stamp = program(gl, STAMP_VS, STAMP_FS);
     this.view = program(gl, VIEW_VS, VIEW_FS);
-    this.attr = ['a_pos', 'a_loc', 'a_col', 'a_shp', 'a_ex', 'a_dec'].map((n) => gl.getAttribLocation(this.stamp.p, n));
-    this.sizes = [2, 2, 4, 4, 4, 4];
+    this.attr = ['a_pos', 'a_loc', 'a_col', 'a_shp', 'a_ex', 'a_dec', 'a_ctr'].map((n) => gl.getAttribLocation(this.stamp.p, n));
+    this.sizes = [2, 2, 4, 4, 4, 4, 2];
     this.quad = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
@@ -114,12 +114,13 @@ export class Renderer {
   _fill(stamps, from, S) {
     const V = this.verts;
     let q = 0, i = from;
-    const put = (o, x, y, lx, ly, st, sh, ex, dc) => {
+    const put = (o, x, y, lx, ly, st, sh, ex, dc, qx, qy) => {
       V[o] = x; V[o + 1] = y; V[o + 2] = lx; V[o + 3] = ly;
       V[o + 4] = st.col[0]; V[o + 5] = st.col[1]; V[o + 6] = st.col[2]; V[o + 7] = st.a;
       V[o + 8] = sh[0]; V[o + 9] = sh[1]; V[o + 10] = sh[2]; V[o + 11] = sh[3];
       V[o + 12] = ex[0]; V[o + 13] = ex[1]; V[o + 14] = ex[2]; V[o + 15] = ex[3];
       V[o + 16] = dc[0]; V[o + 17] = dc[1]; V[o + 18] = dc[2]; V[o + 19] = dc[3];
+      V[o + 20] = qx; V[o + 21] = qy;
     };
     const SEGDEC = [1, 0, 0, 0];
     const pad = PAD / S;
@@ -149,22 +150,30 @@ export class Renderer {
       for (let v = 0; v < 4; v++) {
         const sx = v & 1 ? 1 : -1, sy = v & 2 ? 1 : -1;
         const ox = sx * hx, oy = sy * hy;
-        put(o + v * FPV, (cx + ox * c - oy * s) * S, (cy + ox * s + oy * c) * S, sx * lx * fx, sy * ly, st, sh, ex, dc);
+        put(o + v * FPV, (cx + ox * c - oy * s) * S, (cy + ox * s + oy * c) * S, sx * lx * fx, sy * ly, st, sh, ex, dc, cx * S, cy * S);
       }
       q++;
     }
     return { q, next: i };
   }
 
-  _drawStampList(stamps, S, xf, pxs) {
+  // lens: { mode (0 off .. 7), amt } for photo-filled stamps; tres: size of the layer the positions refer to
+  _drawStampList(stamps, S, xf, pxs, lens, tres) {
     const gl = this.gl, P = this.stamp;
     gl.useProgram(P.p);
     gl.uniform4fv(P.u.u_xf, xf);
     gl.uniform1f(P.u.u_pxs, pxs);
+    const lm = lens && this.hasPhoto ? lens.mode : 0;
+    gl.uniform1f(P.u.u_lens, lm);
+    gl.uniform1f(P.u.u_lensAmt, lens ? lens.amt : 0);
+    gl.uniform4fv(P.u.u_pm, (lens && lens.pm) || [1, 1, 0, 0]);
+    gl.uniform2f(P.u.u_tres, tres[0], tres[1]);
+    gl.uniform1i(P.u.u_photo, 1);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.photoTex); gl.activeTexture(gl.TEXTURE0);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo);
     let off = 0;
-    for (let k = 0; k < 6; k++) {
+    for (let k = 0; k < 7; k++) {
       gl.enableVertexAttribArray(this.attr[k]);
     }
     let from = 0;
@@ -174,23 +183,23 @@ export class Renderer {
       if (!q) continue;
       gl.bufferData(gl.ARRAY_BUFFER, this.verts.subarray(0, q * 4 * FPV), gl.STREAM_DRAW);
       off = 0;
-      for (let k = 0; k < 6; k++) {
+      for (let k = 0; k < 7; k++) {
         gl.vertexAttribPointer(this.attr[k], this.sizes[k], gl.FLOAT, false, FPV * 4, off * 4);
         off += this.sizes[k];
       }
       gl.drawElements(gl.TRIANGLES, q * 6, gl.UNSIGNED_SHORT, 0);
     }
-    for (let k = 0; k < 6; k++) gl.disableVertexAttribArray(this.attr[k]);
+    for (let k = 0; k < 7; k++) gl.disableVertexAttribArray(this.attr[k]);
   }
 
   // draw into a target (default: the art layer); S = pixels per su of that target
-  drawStamps(stamps, S, blend, target) {
+  drawStamps(stamps, S, blend, target, lens) {
     if (!stamps || !stamps.length) return;
     const gl = this.gl, t = target || this.art;
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
     gl.viewport(0, 0, t.w, t.h);
     this._blend(blend);
-    this._drawStampList(stamps, S, [2 / t.w, 2 / t.h, -1, -1], 1);
+    this._drawStampList(stamps, S, [2 / t.w, 2 / t.h, -1, -1], 1, blend === 'erase' ? null : lens, [t.w, t.h]);
     gl.disable(gl.BLEND);
   }
 
@@ -224,13 +233,13 @@ export class Renderer {
   }
 
   // stamps drawn straight onto the screen over the composite (previews)
-  overlay(stamps, S, view) {
+  overlay(stamps, S, view, lens) {
     if (!stamps || !stamps.length) return;
     const gl = this.gl, cw = this.canvas.width, ch = this.canvas.height, z = view.z;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, cw, ch);
     this._blend('normal');
-    this._drawStampList(stamps, S, [2 * z / cw, -2 * z / ch, 2 * view.ox / cw - 1, 1 - 2 * view.oy / ch], z);
+    this._drawStampList(stamps, S, [2 * z / cw, -2 * z / ch, 2 * view.ox / cw - 1, 1 - 2 * view.oy / ch], z, lens, [this.art.w, this.art.h]);
     gl.disable(gl.BLEND);
   }
 
