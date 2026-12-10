@@ -121,8 +121,10 @@ export function sections(app) {
       id: 'auto', title: 'Auto', icon: 'curve', params: [
         { type: 'group', label: 'Follow the photo' },
         { id: 'autoFollow', label: 'Follow', value: 'edges', options: [{ value: 'edges', label: 'Edges' }, { value: 'flow', label: 'Flow (everywhere)' }], keys: 'contours trace' },
-        { id: 'autoBrush', label: 'Brushes', value: 'current', wide: true, options: [
-          { value: 'current', label: 'Current brush' }, { value: 'category', label: 'Random: this category' }, { value: 'any', label: 'Random: any brush' }] },
+        { id: 'autoBrush', label: 'Brushes', value: 'current', wide: true, rndSkip: ['picked'], options: [
+          { value: 'current', label: 'Current brush' }, { value: 'picked', label: 'Random: my ✓ brushes' },
+          { value: 'category', label: 'Random: this category' }, { value: 'any', label: 'Random: any brush' }] },
+        { id: 'autoChoose', label: 'Choose brushes…', keys: 'mark use skip exclude include', run() { app.chooseAutoBrushes(); } },
         { id: 'autoColor', label: 'Color', value: 'photo', options: [{ value: 'photo', label: 'From the photo' }, { value: 'brush', label: 'Brush colors' }] },
         { id: 'autoBase', label: 'Base layer', value: 'none', dropdown: true, options: [
           { value: 'none', label: 'None' }, { value: 'mosaic-tiles', label: 'Mosaic tiles' }, { value: 'mosaic-halftone', label: 'Halftone' },
