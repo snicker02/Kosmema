@@ -20,7 +20,7 @@ Kosmema (Greek *κόσμημα*, "ornament") is a decorative sketching app for t
 
 ## Credits
 
-Kosmema is inspired by **Deco Sketch** by **Ben Guerrette**. Its brushes, echo lines, color cycling and photo coloring are the starting point for this app. Kosmema is an independent tribute, not affiliated with him, and all code here is new. Thanks also to Jerry Jobe, whose Deco Sketch tutorials on The App Whisperer documented how the app worked.
+Kosmema is inspired by **Deco Sketch** by **Ben Guerrette** ([benguerrette.info](https://benguerrette.info)). Its brushes, echo lines, color cycling and photo coloring are the starting point for this app. Kosmema is made with Ben's blessing. It is an independent project, not made by him, and all code here is new. Thanks also to Jerry Jobe, whose Deco Sketch tutorials on The App Whisperer documented how the app worked.
 
 ## Controls
 
@@ -57,7 +57,7 @@ The app uses WebGL1 and has no dependencies. Desktop and phone layouts come from
 
 ## Changelog
 
-- **1.2.2**: credit to Ben Guerrette for Deco Sketch in the README and the in-app help.
+- **1.2.2**: credit to Ben Guerrette for Deco Sketch, made with his blessing, in the README and the in-app help.
 - **1.2.1**: "Created with help from Claude AI" credit at the bottom of the app and this README.
 - **1.2.0**: Art Deco: new category of 18 brushes, 10 Deco motif shapes, pinstripe outlines, metal sheen, tiered copies (Copy lift), frieze / Deco frame / speed-line paths, 4 Deco palettes. Deco brushes turn on left/right mirroring; other brushes turn it back off.
 - **1.1.0**: from Jerry Jobe's Deco Sketch tutorial part 2: Echo path (rays from the last stroke's end, New line resets it), Next swatch color mode (each stroke / polyline side takes the next swatch), 16 swatch palettes, new brushes Echo burst, Echo dots, Radiating, Radial arcs, Slinky.
