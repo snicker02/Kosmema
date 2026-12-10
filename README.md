@@ -13,6 +13,8 @@ Kosmema (Greek *κόσμημα*, "ornament") is a decorative sketching app for t
 - **Color** can be solid, come from 5 swatches (20 palette presets, including Deco gold, Deco jade, Miami Deco and Chrome & navy, or set each one), step to the next swatch with every stroke and every polyline side (Deco Sketch's Color Cycle), cycle through hues, follow an Iris gradient along the stroke, or be sampled from a photo, at a single point or averaged under the shape. Sampling a photo turns it into a mosaic. You can also add hue and lightness jitter and pick colors with an eyedropper.
 - **Symmetry**: mirror left/right or top/bottom, four-way, radial, or kaleidoscope, with on-screen guides.
 - **Photo**: open, drop, paste or take a photo from the Shelf, then draw over it. You set how strongly the photo shows while you draw and in the export separately.
+- **Dice everywhere**: every palette header has a dice button that randomizes the whole section, and every subsection heading has one for just that group (on phones they sit at the top of each tab). The dice use sensible ranges and skip settings like smoothing and the symmetry centre, so a roll stays drawable. The dice on Brushes picks a random brush.
+- **Auto**: with a photo loaded, Generate traces evenly spaced lines along the photo's edges (or its overall flow) and draws them with the current brush or random brushes, colored from the photo or with the brush colors. An optional base layer (mosaic tiles, halftone, hex mosaic, stained glass, pointillism) lays a mosaic of the photo first. Each pass is one undo step, and Generate again swaps in a new variation (Undo brings the previous one back). Passes replay and record like hand-drawn strokes.
 - **Replay**: watch the drawing build up stroke by stroke, or record the replay or a live session as an MP4 or WebM video.
 - **Export** in PNG, JPG or WebP at any size up to your GPU's limit. The strokes are drawn again at that size, so they stay sharp.
 - **Save drawing** writes the strokes, settings and photo to a `.json` file. Open it again to keep drawing, replay it, or re-color it from a different photo.
@@ -57,6 +59,7 @@ The app uses WebGL1 and has no dependencies. Desktop and phone layouts come from
 
 ## Changelog
 
+- **1.3.0**: dice on every section and subsection (curated random ranges; the top-bar Random uses them too); Auto section that traces the photo's contours with brushes, with an optional photo-mosaic base layer.
 - **1.2.2**: credit to Ben Guerrette for Deco Sketch, made with his blessing, in the README and the in-app help.
 - **1.2.1**: "Created with help from Claude AI" credit at the bottom of the app and this README.
 - **1.2.0**: Art Deco: new category of 18 brushes, 10 Deco motif shapes, pinstripe outlines, metal sheen, tiered copies (Copy lift), frieze / Deco frame / speed-line paths, 4 Deco palettes. Deco brushes turn on left/right mirroring; other brushes turn it back off.

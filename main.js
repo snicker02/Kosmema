@@ -1,15 +1,16 @@
 // Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
 // A spiritual successor to Deco Sketch by Ben Guerrette. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { Renderer } from './engine/gl.js?v=1.2.2';
-import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=1.2.2';
-import { Photo, decodeImage } from './engine/photo.js?v=1.2.2';
-import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=1.2.2';
-import { sections, RANDOM_SECTIONS } from './engine/params.js?v=1.2.2';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=1.2.2';
-import { hexRgb, rgbHex, hslRgb, clamp } from './engine/util.js?v=1.2.2';
+import { Renderer } from './engine/gl.js?v=1.3.0';
+import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=1.3.0';
+import { Photo, decodeImage } from './engine/photo.js?v=1.3.0';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=1.3.0';
+import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=1.3.0';
+import { buildField, traceLines } from './engine/auto.js?v=1.3.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=1.3.0';
+import { hexRgb, rgbHex, hslRgb, clamp, mulberry32 } from './engine/util.js?v=1.3.0';
 
-const APP = 'Kosmema', VERSION = '1.2.2';
+const APP = 'Kosmema', VERSION = '1.3.0';
 const $ = (id) => document.getElementById(id);
 const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
 const fileIn = $('file'), recBadge = $('recBadge'), recTime = $('recTime');
@@ -278,6 +279,7 @@ function undo() {
     case 'vertex': a.st.pts.length -= 4; if (a.created) { removeStroke(a.st); curPoly = null; } else curPoly = a.st; break;
     case 'close': a.st.pts.length -= 4; a.st.closed = false; curPoly = a.st; break;
     case 'clear': doc.strokes = a.prev.slice(); curPoly = null; break;
+    case 'batch': { const gone = new Set(a.strokes); doc.strokes = doc.strokes.filter((s) => !gone.has(s)); if (a.replaced) doc.strokes.push(...a.replaced); break; }
   }
   redoSt.push(a); preview = null; dirty = true;
   echoBreak = Math.min(echoBreak, doc.strokes.length);
@@ -291,6 +293,7 @@ function redo() {
     case 'vertex': if (a.created) doc.strokes.push(a.st); a.st.pts.push(...a.pt); curPoly = a.st; break;
     case 'close': a.st.pts.push(...a.pt); a.st.closed = true; curPoly = null; break;
     case 'clear': doc.strokes = []; curPoly = null; break;
+    case 'batch': { if (a.replaced) { const gone = new Set(a.replaced); doc.strokes = doc.strokes.filter((s) => !gone.has(s)); } doc.strokes.push(...a.strokes); break; }
   }
   undoSt.push(a); dirty = true;
   renderAll(); syncHistory(); syncPolyButtons();
@@ -784,30 +787,178 @@ function randomSwatches() {
   kit.commit();
 }
 
+// ───────────────────────── dice: randomize a section or one of its groups ─────────────────────────
+let GROUPS = null;   // section id -> [{ label, ids }]
+function randomizeIds(ids) {
+  for (const id of ids) {
+    const p = kit.params[id];
+    if (!p || p.def.norand || p.type === 'button') continue;
+    const d = p.def;
+    if (p.type === 'num') {
+      if (d.rndZero && Math.random() < d.rndZero) { kit.set(id, 0); continue; }
+      const lo = d.rnd ? d.rnd[0] : p.min, hi = d.rnd ? d.rnd[1] : p.max;
+      let v = d.log && lo > 0 ? lo * Math.pow(hi / lo, Math.random()) : lo + Math.random() * (hi - lo);
+      if (d.int) v = Math.round(v);
+      kit.set(id, v);
+    } else if (p.type === 'choice') {
+      const opts = p.opts.filter((o) => !(d.rndSkip || []).includes(o.v));
+      if (opts.length) kit.set(id, opts[Math.floor(Math.random() * opts.length)].v);
+    } else if (p.type === 'toggle' && d.rand) kit.set(id, Math.random() < 0.5);
+    else if (p.type === 'color') kit.set(id, rgbHex(hslRgb([Math.random(), 0.5 + Math.random() * 0.4, 0.4 + Math.random() * 0.35])));
+  }
+}
+// keep a random result drawable
+function randomFixups(touched) {
+  const k = kit, t = (id) => touched.includes(id);
+  if (t('path') && (k.get('path') === 'poly' || k.get('path') === 'frame')) k.set('path', 'chain');
+  if (k.get('shape') === 'none' && ['stamp', 'frieze'].includes(k.get('path'))) {
+    if (t('shape')) k.set('shape', 'circle'); else k.set('path', 'chain');
+  }
+  if (k.get('shape') === 'none' && k.get('lineW') < 0.5) k.set('lineW', 2);
+  if (t('cmode') && k.get('cmode') === 'photo' && !photo) k.set('cmode', 'swatch');
+  if (t('blend') && Math.random() < 0.6) k.set('blend', 'normal');
+  if (t('sym') && Math.random() < 0.35) k.set('sym', 'none');
+  if (t('outline') && !k.get('fill') && k.get('outline') < 0.6) k.set('outline', 1.5);
+  if (t('spacing') && k.get('grid')) k.set('gridSize', clamp(k.get('size'), 2, 8));
+}
+function randomizeGroups(list, sectionWide) {
+  const ids = [].concat(...list.map((g) => g.ids));
+  randomizeIds(ids);
+  if (sectionWide && ids.includes('palette') && Math.random() < 0.3) randomSwatches();
+  randomFixups(ids);
+  kit.commit();
+  activeBrush = ''; if (pickerEl) for (const b of pickerEl.list.children) b.classList.remove('on');
+}
+function randomBrush() {
+  const br = BRUSHES[Math.floor(Math.random() * BRUSHES.length)];
+  curCat = br.cat; store.set('cat', curCat); fillPicker();
+  applyBrush(br.id);
+  kit.toast('Brush: ' + br.cat + ' · ' + br.name);
+}
+const DICE_SVG = SnickerKit.icon('random');
+function diceBtn(title, fn, cls) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'km-dice ' + (cls || ''); b.title = title; b.innerHTML = DICE_SVG;
+  b.addEventListener('pointerdown', (e) => e.stopPropagation());   // not a palette drag
+  b.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
+  return b;
+}
+function installDice(defs) {
+  GROUPS = groupsOf(defs);
+  for (const sd of defs) {
+    const pal = document.querySelector('.sk-pal[data-sec="' + sd.id + '"]');
+    if (!pal) continue;
+    // the section body lives in the palette on desktop and in the tab panel on phones (the kit moves it)
+    const head = pal.querySelector('.sk-pal-head');
+    const body = document.querySelector('.sk-pal[data-sec="' + sd.id + '"] .sk-pal-body > .sk-grid, .sk-sec[data-sec="' + sd.id + '"] > .sk-grid');
+    let fn = null, title = '';
+    if (sd.id === 'brushes') { fn = randomBrush; title = 'Random brush'; }
+    else if (DICE_SECTIONS.includes(sd.id)) { fn = () => randomizeGroups(GROUPS[sd.id], true); title = 'Randomize all of ' + sd.title; }
+    if (!fn) continue;
+    if (head) head.insertBefore(diceBtn(title, fn), head.querySelector('.sk-pin'));
+    // phones: the palette header is hidden, so the section also gets a dice row at the top of its body
+    if (body) {
+      const row = document.createElement('div');
+      row.className = 'km-dicerow';
+      row.append(diceBtn(title, fn), Object.assign(document.createElement('span'), { textContent: title }));
+      body.insertBefore(row, body.firstChild);
+    }
+    if (sd.id === 'brushes' || !body) continue;
+    const heads = [...body.querySelectorAll(':scope > .sk-grp')];
+    for (const h of heads) {
+      const g = GROUPS[sd.id].find((x) => x.label === h.textContent.trim());
+      if (!g || !g.ids.some((id) => kit.params[id] && !kit.params[id].def.norand)) continue;
+      h.classList.add('km-grp');
+      h.appendChild(diceBtn('Randomize ' + g.label, () => randomizeGroups([g], false), 'km-dice-sm'));
+    }
+  }
+}
+
+// ───────────────────────── Auto: strokes along the photo's contours ─────────────────────────
+async function autoGenerate() {
+  if (!photo) { kit.toast('Open a photo first: Auto follows its contours'); return; }
+  stopReplay(); endPoly();
+  const v = kit.values;
+  let replaced = null;   // the previous Auto pass, swapped out (Undo brings it back)
+  if (v.autoReplace) {
+    const last = undoSt[undoSt.length - 1];
+    if (last && last.t === 'batch' && last.auto) {
+      replaced = last.strokes;
+      const gone = new Set(replaced);
+      doc.strokes = doc.strokes.filter((s) => !gone.has(s));
+    }
+  }
+  kit.toast('Tracing the photo…');
+  await new Promise((r) => setTimeout(r, 30));
+  const t0 = performance.now();
+  const field = buildField(photo, doc.W / doc.H, v.autoSmooth);
+  const rng = mulberry32((Math.random() * 4294967296) >>> 0);
+  const lines = traceLines(field, {
+    mode: v.autoFollow, maxLines: v.autoLines, gap: v.autoGap / 100, minLen: v.autoMin / 100, maxLen: v.autoMax / 100, edge: v.autoEdge
+  }, rng);
+  const base = snapshot();
+  const cat = (BRUSH_BY_ID[activeBrush] || {}).cat || curCat;
+  const pool = v.autoBrush === 'any' ? BRUSHES : BRUSHES.filter((b) => b.cat === cat);
+  const ax = doc.W / Math.min(doc.W, doc.H), ay = doc.H / Math.min(doc.W, doc.H);
+  const made = [];
+  const settingsFor = (br, sizeMul) => {
+    const s = Object.assign({}, base);
+    if (br) { Object.assign(s, BRUSH_DEFAULTS, br.set); if (br.set.size == null) s.size = base.size; }
+    s.size *= sizeMul;
+    if (s.path === 'poly' || s.path === 'frame' || s.path === 'echo') s.path = 'chain';
+    s.sym = 'none';
+    if (v.autoColor === 'photo') { s.cmode = 'photo'; s.sample = 'center'; }
+    return s;
+  };
+  // base layer: rows of a mosaic brush across the whole canvas
+  if (v.autoBase !== 'none' && BRUSH_BY_ID[v.autoBase]) {
+    const s = settingsFor(BRUSH_BY_ID[v.autoBase], 1);
+    s.spacing = Math.min(s.spacing, 35);   // close enough that every grid cell along the row gets its tile
+    s.cmode = 'photo'; s.sample = 'area';  // the base is always a mosaic of the photo
+    const step = Math.max(0.004, (s.grid ? s.gridSize : s.size * 0.8) / 100);
+    for (let y = step / 2; y < ay; y += step) {
+      const pts = [];
+      for (let x = 0, i = 0; x <= ax + 0.001; x += 0.01, i++) pts.push(+(x / ax).toFixed(5), +(y / ay).toFixed(5), i * 15, 0.5);
+      made.push({ tool: 'draw', s, seed: (rng() * 4294967296) >>> 0, pts });
+    }
+  }
+  // contour lines; time stamps give a steady drawing speed
+  for (const L of lines) {
+    const br = v.autoBrush === 'current' ? null : pool[Math.floor(rng() * pool.length)];
+    const s = settingsFor(br, v.autoSize);
+    const pts = [];
+    let t = 0, px = L[0][0] * ax, py = L[0][1] * ay;
+    for (const [u, w] of L) {
+      const x = u * ax, y = w * ay;
+      t += (Math.hypot(x - px, y - py) / 0.6) * 1000; px = x; py = y;
+      pts.push(+u.toFixed(5), +w.toFixed(5), Math.round(t), 0.5);
+    }
+    made.push({ tool: 'draw', s, seed: (rng() * 4294967296) >>> 0, pts });
+  }
+  if (!made.length) {
+    if (replaced) doc.strokes.push(...replaced);
+    renderAll(); syncHistory(); kit.toast('No contours found: lower Edge threshold or Min length'); return;
+  }
+  doc.strokes.push(...made);
+  undoSt.push({ t: 'batch', auto: true, strokes: made, replaced }); redoSt = [];
+  dirty = true; hideHint();
+  renderAll(); syncHistory();
+  kit.toast(lines.length + ' contour lines' + (made.length > lines.length ? ' + base layer' : '') + ' in ' + Math.round(performance.now() - t0) + ' ms');
+}
+
 // ───────────────────────── kit ─────────────────────────
 const appApi = {
   buildPicker, setTool, randomSwatches, openFile, removePhoto, clearDrawing, saveDrawing,
-  replay, recordLive
+  replay, recordLive, autoGenerate
 };
 let saveT = 0;
+const SECTION_DEFS = sections(appApi);
 kit = SnickerKit.create({
   app: APP, version: VERSION, viewer: stage,
-  sections: sections(appApi),
+  sections: SECTION_DEFS,
   actions: {
     open() { openFile('any'); },
-    random(k) {
-      k.randomize(RANDOM_SECTIONS);
-      if (k.get('path') === 'poly') k.set('path', 'chain');
-      if (k.get('shape') === 'none' && k.get('path') === 'stamp') k.set('path', 'chain');
-      if (k.get('shape') === 'none' && k.get('lineW') < 0.5) k.set('lineW', 2);
-      if (k.get('size') > 15) k.set('size', 3 + Math.random() * 10);
-      if (k.get('spacing') < 15 && k.get('size') > 4) k.set('spacing', 40 + Math.random() * 100);
-      if (k.get('cmode') === 'photo' && !photo) k.set('cmode', 'swatch');
-      if (k.get('opacity') < 0.2) k.set('opacity', 0.2 + Math.random() * 0.8);
-      k.set('symCx', 0.5); k.set('symCy', 0.5);
-      k.commit();
-      activeBrush = ''; if (pickerEl) for (const b of pickerEl.list.children) b.classList.remove('on');
-    },
+    random() { randomizeGroups([].concat(...RANDOM_SECTIONS.map((id) => GROUPS[id])), true); },
     shelf: window.SnickerShelf ? () => $('shelfBtn').click() : null
   },
   history: {
@@ -836,6 +987,8 @@ kit = SnickerKit.create({
     clearTimeout(saveT); saveT = setTimeout(() => store.set('settings', kit.values), 400);
   }
 });
+
+installDice(SECTION_DEFS);
 
 for (const [id, label, tip, icon] of TOOL_DEFS) {
   const b = document.createElement('button');

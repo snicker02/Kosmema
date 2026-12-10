@@ -40,6 +40,24 @@
   color: rgba(255, 255, 255, 0.38); font: 11px system-ui, sans-serif; --theme-keep: 1;
 }
 body.tabbed .km-credit { right: 8px; bottom: 4px; font-size: 10px; }
+body:not(.tabbed) .km-credit { display: none; }   /* desktop: snicker-kit shows the credit under the rail */
+
+/* dice: palette headers, group headings, and a row at the top of each section on phones */
+.km-dice { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; color: #9a9da8; cursor: pointer; }
+.km-dice:hover { background: #2a2c33; color: #e8a33d; }
+.km-dice .sk-i { width: 15px; height: 15px; }
+.sk-pal-head .km-dice { margin-left: auto; }
+.sk-pal-head .km-dice + .sk-pin { margin-left: 0; }
+.km-grp { display: flex !important; align-items: center; gap: 6px; }
+.km-grp .km-dice-sm { margin-left: auto; width: 20px; height: 20px; }
+.km-grp .km-dice-sm .sk-i { width: 13px; height: 13px; }
+.km-dicerow { display: none; grid-column: 1 / -1; align-items: center; gap: 8px; color: #9a9da8; font: 12px system-ui, sans-serif; }
+body.tabbed .km-dicerow { display: flex; }
+@media (pointer: coarse) {
+  .km-dice { width: 36px; height: 36px; }
+  .km-grp .km-dice-sm { width: 32px; height: 32px; }
+}
 
 /* brush picker */
 .km-pick-grid { display: block !important; }
