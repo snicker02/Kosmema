@@ -1,9 +1,13 @@
 // Kosmema — the settings, described for snicker-kit (palettes on desktop, tabs on phones).
+// Every section that can be randomized is split into named groups; each group heading gets a dice button
+// (main.js), and the palette header's dice randomizes all of the section's groups.
+// rnd: [min, max] is the range the dice use (the slider keeps its full range); rndSkip lists choices the dice avoid.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
 import { SHAPES } from './util.js';
 import { BRUSH_DEFAULTS as D, CATEGORIES, PALETTES } from './brushes.js';
 
 export const RANDOM_SECTIONS = ['shape', 'size', 'dyn', 'color', 'sym'];
+export const DICE_SECTIONS = ['shape', 'size', 'dyn', 'color', 'sym', 'auto'];
 
 export function sections(app) {
   return [
@@ -13,64 +17,69 @@ export function sections(app) {
     },
     {
       id: 'shape', title: 'Shape', icon: 'shape', params: [
+        { type: 'group', label: 'Shape' },
         { id: 'shape', label: 'Shape', value: D.shape, dropdown: true, wide: true, options: SHAPES.map((s) => ({ value: s[0], label: s[1] })) },
-        { id: 'sides', label: 'Sides / points', value: D.sides, min: 2, max: 16, int: true, keys: 'polygon star petals teeth spokes' },
+        { id: 'sides', label: 'Sides / points', value: D.sides, min: 2, max: 16, int: true, rnd: [3, 12], keys: 'polygon star petals teeth spokes' },
         { id: 'sp', label: 'Shape detail', value: D.sp, min: 0, max: 1, step: 0.01, keys: 'roundness depth sharpness wobble turns' },
-        { id: 'aspect', label: 'Stretch', value: D.aspect, min: 0.2, max: 5, log: true, step: 0.01, keys: 'aspect' },
-        { id: 'count', label: 'Copies', value: D.count, min: 1, max: 8, int: true, keys: 'nested concentric count' },
-        { id: 'nest', label: 'Copy scale', value: D.nest, min: 0.3, max: 1, step: 0.01, keys: 'nested' },
-        { id: 'twist', label: 'Copy twist', value: D.twist, min: -180, max: 180, step: 0.5, unit: '°' },
-        { id: 'stackY', label: 'Copy lift', value: D.stackY, min: -1.5, max: 1.5, step: 0.01, keys: 'tiered stack setback tower' },
+        { id: 'aspect', label: 'Stretch', value: D.aspect, min: 0.2, max: 5, log: true, step: 0.01, rnd: [0.45, 2.2], keys: 'aspect' },
+        { type: 'group', label: 'Copies' },
+        { id: 'count', label: 'Copies', value: D.count, min: 1, max: 8, int: true, rnd: [1, 5], keys: 'nested concentric count' },
+        { id: 'nest', label: 'Copy scale', value: D.nest, min: 0.3, max: 1, step: 0.01, rnd: [0.5, 0.92], keys: 'nested' },
+        { id: 'twist', label: 'Copy twist', value: D.twist, min: -180, max: 180, step: 0.5, rnd: [-45, 45], unit: '°' },
+        { id: 'stackY', label: 'Copy lift', value: D.stackY, min: -1.5, max: 1.5, step: 0.01, rnd: [0, 1], rndZero: 0.6, keys: 'tiered stack setback tower' },
         { type: 'group', label: 'Path' },
-        { id: 'path', label: 'Path', value: D.path, wide: true, dropdown: true, options: [
+        { id: 'path', label: 'Path', value: D.path, wide: true, dropdown: true, rndSkip: ['poly', 'frame'], options: [
           { value: 'stamp', label: 'Stamps' }, { value: 'chain', label: 'Chain (connect stamps)' },
           { value: 'rays', label: 'Rays from start' }, { value: 'echo', label: 'Echo (rays from last stroke end)' },
           { value: 'web', label: 'Web (connect nearby)' },
           { value: 'fur', label: 'Fur' }, { value: 'poly', label: 'Polyline (tap points)' },
           { value: 'frieze', label: 'Frieze (straight band)' }, { value: 'speed', label: 'Speed lines' },
           { value: 'frame', label: 'Deco frame (drag a box)' }] },
-        { id: 'spacing', label: 'Spacing', value: D.spacing, min: 5, max: 500, log: true, step: 1, unit: '%' },
-        { id: 'lineW', label: 'Line width', value: D.lineW, min: 0, max: 30, step: 0.1, keys: 'connect chain web' },
-        { id: 'reach', label: 'Web reach', value: D.reach, min: 1, max: 50, step: 0.1, unit: '%' },
-        { id: 'density', label: 'Web density', value: D.density, min: 0, max: 1, step: 0.01 }
+        { id: 'spacing', label: 'Spacing', value: D.spacing, min: 5, max: 500, log: true, step: 1, rnd: [40, 240], unit: '%' },
+        { id: 'lineW', label: 'Line width', value: D.lineW, min: 0, max: 30, step: 0.1, rnd: [0.6, 4], keys: 'connect chain web' },
+        { id: 'reach', label: 'Web reach', value: D.reach, min: 1, max: 50, step: 0.1, rnd: [4, 20], unit: '%' },
+        { id: 'density', label: 'Web density', value: D.density, min: 0, max: 1, step: 0.01, rnd: [0.1, 0.5] }
       ]
     },
     {
       id: 'size', title: 'Size & angle', icon: 'detail', params: [
-        { id: 'size', label: 'Size', value: D.size, min: 0.3, max: 40, log: true, step: 0.01, unit: '%', keys: 'brush diameter' },
-        { id: 'sizeJit', label: 'Size jitter', value: D.sizeJit, min: 0, max: 1, step: 0.01 },
-        { id: 'outline', label: 'Outline width', value: D.outline, min: 0, max: 30, step: 0.1, keys: 'stroke width' },
-        { id: 'shade', label: 'Outline shade', value: D.shade, min: 0, max: 1.6, step: 0.01, keys: 'outline colour darker' },
-        { id: 'stripes', label: 'Pinstripes', value: D.stripes, min: 1, max: 4, int: true, keys: 'deco parallel outlines inlay' },
-        { id: 'stripeGap', label: 'Pinstripe gap', value: D.stripeGap, min: 0.3, max: 6, step: 0.01 },
-        { id: 'metal', label: 'Metal sheen', value: D.metal, min: 0, max: 1, step: 0.01, keys: 'gold brass chrome deco' },
-        { id: 'fill', label: 'Fill shapes', value: D.fill },
-        { id: 'fillA', label: 'Fill opacity', value: D.fillA, min: 0, max: 1, step: 0.01 },
-        { id: 'opacity', label: 'Opacity', value: D.opacity, min: 0.01, max: 1, step: 0.01 },
+        { type: 'group', label: 'Size & style' },
+        { id: 'size', label: 'Size', value: D.size, min: 0.3, max: 40, log: true, step: 0.01, rnd: [1.5, 14], unit: '%', keys: 'brush diameter' },
+        { id: 'sizeJit', label: 'Size jitter', value: D.sizeJit, min: 0, max: 1, step: 0.01, rnd: [0, 0.8] },
+        { id: 'outline', label: 'Outline width', value: D.outline, min: 0, max: 30, step: 0.1, rnd: [0, 5], keys: 'stroke width' },
+        { id: 'shade', label: 'Outline shade', value: D.shade, min: 0, max: 1.6, step: 0.01, rnd: [0.3, 1.4], keys: 'outline colour darker' },
+        { id: 'stripes', label: 'Pinstripes', value: D.stripes, min: 1, max: 4, int: true, rnd: [1, 3], keys: 'deco parallel outlines inlay' },
+        { id: 'stripeGap', label: 'Pinstripe gap', value: D.stripeGap, min: 0.3, max: 6, step: 0.01, rnd: [1, 3] },
+        { id: 'metal', label: 'Metal sheen', value: D.metal, min: 0, max: 1, step: 0.01, rnd: [0, 0.8], rndZero: 0.5, keys: 'gold brass chrome deco' },
+        { id: 'fill', label: 'Fill shapes', value: D.fill, rand: true },
+        { id: 'fillA', label: 'Fill opacity', value: D.fillA, min: 0, max: 1, step: 0.01, rnd: [0.2, 1] },
+        { id: 'opacity', label: 'Opacity', value: D.opacity, min: 0.01, max: 1, step: 0.01, rnd: [0.45, 1] },
         { id: 'blend', label: 'Blend', value: D.blend, options: [{ value: 'normal', label: 'Normal' }, { value: 'add', label: 'Glow' }, { value: 'screen', label: 'Screen' }] },
         { type: 'group', label: 'Angle' },
         { id: 'angle', label: 'Angle', value: D.angle, min: -180, max: 180, step: 0.5, wrap: true, unit: '°' },
-        { id: 'angleJit', label: 'Angle jitter', value: D.angleJit, min: 0, max: 1, step: 0.01 },
-        { id: 'randAngle', label: 'Random angle', value: D.randAngle },
-        { id: 'follow', label: 'Follow stroke', value: D.follow, keys: 'direction rotate' },
+        { id: 'angleJit', label: 'Angle jitter', value: D.angleJit, min: 0, max: 1, step: 0.01, rnd: [0, 0.5] },
+        { id: 'randAngle', label: 'Random angle', value: D.randAngle, rand: true },
+        { id: 'follow', label: 'Follow stroke', value: D.follow, rand: true, keys: 'direction rotate' },
         { type: 'group', label: 'Placement' },
-        { id: 'scatter', label: 'Scatter', value: D.scatter, min: 0, max: 5, step: 0.01 },
-        { id: 'grid', label: 'Snap to grid', value: D.grid, keys: 'mosaic' },
-        { id: 'gridSize', label: 'Grid size', value: D.gridSize, min: 0.5, max: 20, log: true, step: 0.01, unit: '%' },
+        { id: 'scatter', label: 'Scatter', value: D.scatter, min: 0, max: 5, step: 0.01, rnd: [0, 1.5] },
+        { id: 'grid', label: 'Snap to grid', value: D.grid, rand: true, keys: 'mosaic' },
+        { id: 'gridSize', label: 'Grid size', value: D.gridSize, min: 0.5, max: 20, log: true, step: 0.01, rnd: [2, 8], unit: '%' },
         { id: 'onePerCell', label: 'One per cell', value: D.onePerCell }
       ]
     },
     {
       id: 'dyn', title: 'Dynamics', icon: 'sparkle', params: [
+        { type: 'group', label: 'Speed & pen' },
         { id: 'spdSize', label: 'Speed → size', value: D.spdSize, min: -1, max: 1, step: 0.01, keys: 'draw speed velocity' },
         { id: 'spdWidth', label: 'Speed → width', value: D.spdWidth, min: -1, max: 1, step: 0.01, keys: 'draw speed velocity' },
         { id: 'spdAlpha', label: 'Speed → opacity', value: D.spdAlpha, min: -1, max: 1, step: 0.01, keys: 'draw speed velocity' },
         { id: 'pressure', label: 'Pen pressure → size', value: true, keys: 'stylus pencil' },
-        { id: 'smooth', label: 'Smoothing', value: 0.35, min: 0, max: 0.95, step: 0.01, keys: 'stabilizer lazy' }
+        { id: 'smooth', label: 'Smoothing', value: 0.35, min: 0, max: 0.95, step: 0.01, norand: true, keys: 'stabilizer lazy' }
       ]
     },
     {
       id: 'color', title: 'Color', icon: 'color', params: [
+        { type: 'group', label: 'Color mode' },
         { id: 'cmode', label: 'Color from', value: 'swatch', wide: true, options: [
           { value: 'solid', label: 'Solid' }, { value: 'swatch', label: 'Swatches' }, { value: 'next', label: 'Next swatch' },
           { value: 'cycle', label: 'Hue cycle' },
@@ -78,33 +87,56 @@ export function sections(app) {
         { id: 'color', label: 'Draw color', value: '#ffd166' },
         { id: 'pick', label: 'Eyedropper', run() { app.setTool('pick'); } },
         { type: 'group', label: 'Swatches' },
-        { id: 'palette', label: 'Palette', value: 'custom', wide: true, dropdown: true, norand: true, keys: 'swatch preset colours',
+        { id: 'palette', label: 'Palette', value: 'custom', wide: true, dropdown: true, rndSkip: ['custom'], keys: 'swatch preset colours',
           options: [{ value: 'custom', label: 'Custom' }].concat(PALETTES.map((x) => ({ value: x[0], label: x[0] }))) },
-        { id: 's1', label: 'Swatch 1', value: '#ef476f' },
-        { id: 's2', label: 'Swatch 2', value: '#ffd166' },
-        { id: 's3', label: 'Swatch 3', value: '#06d6a0' },
-        { id: 's4', label: 'Swatch 4', value: '#118ab2' },
-        { id: 's5', label: 'Swatch 5', value: '#f4f1de' },
+        { id: 's1', label: 'Swatch 1', value: '#ef476f', norand: true },
+        { id: 's2', label: 'Swatch 2', value: '#ffd166', norand: true },
+        { id: 's3', label: 'Swatch 3', value: '#06d6a0', norand: true },
+        { id: 's4', label: 'Swatch 4', value: '#118ab2', norand: true },
+        { id: 's5', label: 'Swatch 5', value: '#f4f1de', norand: true },
         { id: 'swRand', label: 'New swatches', run() { app.randomSwatches(); } },
         { type: 'group', label: 'Cycle / gradient / photo' },
-        { id: 'cycle', label: 'Cycle speed', value: 1, min: 0, max: 8, step: 0.01, keys: 'hue rainbow' },
+        { id: 'cycle', label: 'Cycle speed', value: 1, min: 0, max: 8, step: 0.01, rnd: [0.3, 4], keys: 'hue rainbow' },
         { id: 'grad', label: 'Gradient', type: 'gradient', value: { name: 'Sunset', stops: [[0, '#2b1055'], [0.35, '#d53a9d'], [0.7, '#ff9a3c'], [1, '#ffe066']] } },
-        { id: 'gradLen', label: 'Gradient length', value: 60, min: 2, max: 400, log: true, step: 0.1, unit: '%' },
+        { id: 'gradLen', label: 'Gradient length', value: 60, min: 2, max: 400, log: true, step: 0.1, rnd: [10, 200], unit: '%' },
         { id: 'sample', label: 'Photo sample', value: 'area', options: [{ value: 'area', label: 'Area' }, { value: 'center', label: 'Center' }] },
-        { id: 'hueJit', label: 'Hue jitter', value: 0, min: 0, max: 1, step: 0.01 },
-        { id: 'litJit', label: 'Light jitter', value: 0, min: 0, max: 1, step: 0.01, keys: 'brightness' }
+        { id: 'hueJit', label: 'Hue jitter', value: 0, min: 0, max: 1, step: 0.01, rnd: [0, 0.3] },
+        { id: 'litJit', label: 'Light jitter', value: 0, min: 0, max: 1, step: 0.01, rnd: [0, 0.3], keys: 'brightness' }
       ]
     },
     {
       id: 'sym', title: 'Symmetry', icon: 'warp', params: [
+        { type: 'group', label: 'Symmetry' },
         { id: 'sym', label: 'Symmetry', value: 'none', wide: true, dropdown: true, options: [
           { value: 'none', label: 'None' }, { value: 'mirrorX', label: 'Mirror left / right' }, { value: 'mirrorY', label: 'Mirror top / bottom' },
           { value: 'quad', label: 'Four-way mirror' }, { value: 'radial', label: 'Radial' }, { value: 'kaleido', label: 'Kaleidoscope' }] },
-        { id: 'symN', label: 'Radial copies', value: 6, min: 2, max: 24, int: true },
-        { id: 'symCx', label: 'Center X', value: 0.5, min: 0, max: 1, step: 0.001 },
-        { id: 'symCy', label: 'Center Y', value: 0.5, min: 0, max: 1, step: 0.001 },
+        { id: 'symN', label: 'Radial copies', value: 6, min: 2, max: 24, int: true, rnd: [3, 12] },
+        { id: 'symCx', label: 'Center X', value: 0.5, min: 0, max: 1, step: 0.001, norand: true },
+        { id: 'symCy', label: 'Center Y', value: 0.5, min: 0, max: 1, step: 0.001, norand: true },
         { id: 'symGuide', label: 'Show guides', value: true, norand: true },
         { id: 'symCenter', label: 'Center it', run(kit) { kit.set('symCx', 0.5); kit.set('symCy', 0.5); kit.commit(); } }
+      ]
+    },
+    {
+      id: 'auto', title: 'Auto', icon: 'curve', params: [
+        { type: 'group', label: 'Follow the photo' },
+        { id: 'autoFollow', label: 'Follow', value: 'edges', options: [{ value: 'edges', label: 'Edges' }, { value: 'flow', label: 'Flow (everywhere)' }], keys: 'contours trace' },
+        { id: 'autoBrush', label: 'Brushes', value: 'current', wide: true, options: [
+          { value: 'current', label: 'Current brush' }, { value: 'category', label: 'Random: this category' }, { value: 'any', label: 'Random: any brush' }] },
+        { id: 'autoColor', label: 'Color', value: 'photo', options: [{ value: 'photo', label: 'From the photo' }, { value: 'brush', label: 'Brush colors' }] },
+        { id: 'autoBase', label: 'Base layer', value: 'none', dropdown: true, options: [
+          { value: 'none', label: 'None' }, { value: 'mosaic-tiles', label: 'Mosaic tiles' }, { value: 'mosaic-halftone', label: 'Halftone' },
+          { value: 'mosaic-hex-mosaic', label: 'Hex mosaic' }, { value: 'mosaic-stained-glass', label: 'Stained glass' }, { value: 'mosaic-pointillism', label: 'Pointillism' }] },
+        { type: 'group', label: 'Lines' },
+        { id: 'autoLines', label: 'Max lines', value: 160, min: 10, max: 800, int: true, rnd: [60, 300] },
+        { id: 'autoGap', label: 'Line gap', value: 2.5, min: 0.5, max: 12, step: 0.1, rnd: [1.2, 5], unit: '%' },
+        { id: 'autoMin', label: 'Min length', value: 4, min: 1, max: 40, step: 0.5, rnd: [2, 10], unit: '%' },
+        { id: 'autoMax', label: 'Max length', value: 45, min: 5, max: 150, step: 1, rnd: [15, 80], unit: '%' },
+        { id: 'autoEdge', label: 'Edge threshold', value: 0.3, min: 0, max: 1, step: 0.01, rnd: [0.15, 0.55] },
+        { id: 'autoSmooth', label: 'Smoothness', value: 0.45, min: 0, max: 1, step: 0.01, rnd: [0.2, 0.8] },
+        { id: 'autoSize', label: 'Brush size ×', value: 0.6, min: 0.1, max: 3, step: 0.01, rnd: [0.3, 1.3] },
+        { id: 'autoReplace', label: 'Replace previous pass', value: true, norand: true },
+        { id: 'autoGo', label: 'Generate', run() { app.autoGenerate(); } }
       ]
     },
     {
@@ -140,5 +172,21 @@ export function sections(app) {
   ];
 }
 
-export const NO_RANDOM = ['canvas', 'replay', 'brushes'];
+// group label -> param ids, per section (from the schema above)
+export function groupsOf(defs) {
+  const out = {};
+  for (const sd of defs) {
+    if (!sd.params) continue;
+    const gs = [];
+    let cur = null;
+    for (const p of sd.params) {
+      if (p.type === 'group') { cur = { label: p.label, ids: [] }; gs.push(cur); continue; }
+      if (!cur) { cur = { label: '', ids: [] }; gs.push(cur); }
+      if (p.id && !p.run) cur.ids.push(p.id);
+    }
+    out[sd.id] = gs;
+  }
+  return out;
+}
+
 export { CATEGORIES };
