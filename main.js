@@ -1,16 +1,16 @@
 // Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
 // A spiritual successor to Deco Sketch by Ben Guerrette. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { Renderer } from './engine/gl.js?v=2.4.0';
-import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=2.4.0';
-import { Photo, decodeImage } from './engine/photo.js?v=2.4.0';
-import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=2.4.0';
-import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=2.4.0';
-import { buildField, traceLines } from './engine/auto.js?v=2.4.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=2.4.0';
-import { hexRgb, rgbHex, hslRgb, clamp, mulberry32 } from './engine/util.js?v=2.4.0';
+import { Renderer } from './engine/gl.js?v=2.5.0';
+import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=2.5.0';
+import { Photo, decodeImage } from './engine/photo.js?v=2.5.0';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=2.5.0';
+import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=2.5.0';
+import { buildField, traceLines } from './engine/auto.js?v=2.5.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=2.5.0';
+import { hexRgb, rgbHex, hslRgb, clamp, mulberry32 } from './engine/util.js?v=2.5.0';
 
-const APP = 'Kosmema', VERSION = '2.4.0';
+const APP = 'Kosmema', VERSION = '2.5.0';
 const $ = (id) => document.getElementById(id);
 const gridOv = $('gridov');
 const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
@@ -1303,47 +1303,119 @@ kit = SnickerKit.create({
     else if (id === 'bg' || id === 'bg2' || id === 'bgMode' || id === 'photoA' || id === 'grain' || id === 'mottle') requestDraw();
     else if (id === 'size' || id === 'shape') updateCursor();
     else if (id === 'path') { if (v !== 'poly') endPoly(); syncPolyButtons(); }
-    if (id === 'path' || id === 'streakMode') syncPathFields();
     else if (id === 'sym' || id === 'symN' || id === 'symCx' || id === 'symCy' || id === 'symGuide') updateGuides();
     if (id === 'grid' || id === 'gridType' || id === 'gridSize' || id === 'gridSpokes' || id === 'gridShow' || id === 'symCx' || id === 'symCy') drawGridOverlay();
     if (id === 'grid' || id === 'guide') syncTopToggles();
     if (THUMB_KEYS.has(id)) { clearTimeout(thumbT); thumbT = setTimeout(queueThumbs, 250); }
+    syncFields();
     clearTimeout(saveT); saveT = setTimeout(() => store.set('settings', kit.values), 400);
   }
 });
 
 installDice(SECTION_DEFS);
 
-// Path settings: show only the ones the chosen path uses (starred copies on the view stay as they are)
+// Settings that only matter in some cases are hidden until they do: Path settings by path, swatches by color mode,
+// copy settings once there are copies, and so on. Starred copies on the view stay as they are.
 var LINE_PATHS = ['chain', 'poly', 'rays', 'echo', 'web', 'radar', 'streak', 'fan', 'fur', 'speed', 'frame'];
-var PATH_FIELDS = {
-  spacing: (p) => p !== 'frame',
-  lineW: (p) => LINE_PATHS.includes(p),
-  reach: (p) => p === 'web' || p === 'fur',
-  density: (p) => p === 'web' || p === 'fur',
-  streakMode: (p) => p === 'streak',
-  streakLen: (p) => p === 'streak',
-  streakDir: (p, m) => p === 'streak' && m !== 'rise',
-  streakWJit: (p, m) => p === 'streak' && m !== 'rise',
-  streakCross: (p, m) => p === 'streak' && m !== 'rise',
-  fanAngle: (p) => p === 'fan',
-  fanEdge: (p) => p === 'fan',
-  radarRays: (p) => p === 'radar',
-  rayW: (p) => p === 'radar',
-  radarSnap: (p) => p === 'radar'
-};
-var pathShown = '';
-function syncPathFields() {
-  if (!PATH_FIELDS || !kit) return;   // before setup finishes
-  const p = kit.get('path'), m = kit.get('streakMode'), key = p + '|' + m;
-  if (key === pathShown) return;
-  pathShown = key;
-  for (const id in PATH_FIELDS) {
-    const hide = !PATH_FIELDS[id](p, m);
-    document.querySelectorAll('.sk-pal-body [data-id="' + id + '"], .sk-sec [data-id="' + id + '"]').forEach((c) => { c.hidden = hide; });
-  }
+var SIDES_SHAPES = ['poly', 'star', 'flower', 'gear', 'asterisk', 'blob', 'sunburst', 'fan', 'ziggurat', 'portal', 'chevrons', 'fountain', 'column', 'lattice'];
+var PLAIN_SHAPES = ['circle', 'square', 'poly', 'heart', 'dome', 'none'];   // no Shape detail
+function shapesInUse(v) {
+  const a = [v.shape];
+  if (v.shape2 !== 'off') { a.push(v.shape2); if (v.shape3 !== 'off') a.push(v.shape3); }
+  return a;
 }
-syncPathFields();
+var FIELD_RULES = {
+  // Shape
+  shape3: (v) => v.shape2 !== 'off',
+  seqMode: (v) => v.shape2 !== 'off',
+  sides: (v) => shapesInUse(v).some((x) => SIDES_SHAPES.includes(x)),
+  sp: (v) => shapesInUse(v).some((x) => !PLAIN_SHAPES.includes(x)),
+  aspect: (v) => shapesInUse(v).some((x) => x !== 'none'),
+  nest: (v) => v.count > 1,
+  twist: (v) => v.count > 1,
+  stackY: (v) => v.count > 1,
+  // Path
+  spacing: (v) => v.path !== 'frame',
+  lineW: (v) => LINE_PATHS.includes(v.path),
+  reach: (v) => v.path === 'web' || v.path === 'fur',
+  density: (v) => v.path === 'web' || v.path === 'fur',
+  streakMode: (v) => v.path === 'streak',
+  streakLen: (v) => v.path === 'streak',
+  streakDir: (v) => v.path === 'streak' && v.streakMode !== 'rise',
+  streakWJit: (v) => v.path === 'streak' && v.streakMode !== 'rise',
+  streakCross: (v) => v.path === 'streak' && v.streakMode !== 'rise',
+  fanAngle: (v) => v.path === 'fan',
+  fanEdge: (v) => v.path === 'fan',
+  radarRays: (v) => v.path === 'radar',
+  rayW: (v) => v.path === 'radar',
+  radarSnap: (v) => v.path === 'radar',
+  // Size & angle
+  shade: (v) => v.outline > 0,
+  stripeGap: (v) => v.stripes > 1 || v.path === 'speed' || v.path === 'frame',
+  fillA: (v) => !!v.fill,
+  glowSize: (v) => v.glow > 0,
+  dripLen: (v) => v.drip > 0,
+  // Grid & guides (the polar grid turns round the symmetry centre)
+  gridType: (v) => !!v.grid,
+  gridSize: (v) => !!v.grid,
+  onePerCell: (v) => !!v.grid,
+  gridShow: (v) => !!v.grid,
+  gridSpokes: (v) => v.grid && v.gridType === 'polar',
+  gridBig: (v) => v.grid && v.gridType === 'square',
+  angleSnap: (v) => v.guide !== 'circle',   // Shift draws a straight line in Free too
+  arcSweep: (v) => v.guide === 'circle',
+  // Dynamics
+  growMs: (v) => !!v.grow,
+  growStyle: (v) => !!v.grow,
+  // Color
+  color: (v) => v.cmode === 'solid',
+  palette: (v) => v.cmode === 'swatch' || v.cmode === 'next',
+  s1: (v) => v.cmode === 'swatch' || v.cmode === 'next',
+  s2: (v) => v.cmode === 'swatch' || v.cmode === 'next',
+  s3: (v) => v.cmode === 'swatch' || v.cmode === 'next',
+  s4: (v) => v.cmode === 'swatch' || v.cmode === 'next',
+  s5: (v) => v.cmode === 'swatch' || v.cmode === 'next',
+  swRand: (v) => v.cmode === 'swatch' || v.cmode === 'next',
+  cycle: (v) => v.cmode === 'cycle',
+  grad: (v) => v.cmode === 'gradient',
+  gradLen: (v) => v.cmode === 'gradient',
+  sample: (v) => v.cmode === 'photo',
+  lensAmt: (v) => v.lens !== 'off',
+  // Symmetry
+  symN: (v) => v.sym === 'radial' || v.sym === 'kaleido',
+  symCx: (v) => v.sym !== 'none' || (v.grid && v.gridType === 'polar'),
+  symCy: (v) => v.sym !== 'none' || (v.grid && v.gridType === 'polar'),
+  symCenter: (v) => v.sym !== 'none' || (v.grid && v.gridType === 'polar'),
+  symGuide: (v) => v.sym !== 'none',
+  // Auto
+  autoChoose: (v) => v.autoBrush === 'picked',
+  autoEdge: (v) => v.autoFollow === 'edges',
+  // Canvas
+  bg2: (v) => v.bgMode !== 'solid'
+};
+var fieldCells = {}, fieldShown = '';
+function syncFields() {
+  if (!FIELD_RULES || !kit) return;   // before setup finishes
+  const v = kit.values, flags = {};
+  let key = '';
+  for (const id in FIELD_RULES) { flags[id] = !!FIELD_RULES[id](v); key += flags[id] ? '1' : '0'; }
+  if (key === fieldShown) return;
+  fieldShown = key;
+  for (const id in flags) {
+    let cells = fieldCells[id];
+    if (!cells || !cells.length || !cells[0].isConnected) {
+      cells = fieldCells[id] = [...document.querySelectorAll('.sk-pal-body [data-id="' + id + '"], .sk-sec [data-id="' + id + '"]')];
+    }
+    for (const c of cells) c.hidden = !flags[id];
+  }
+  // a group heading with nothing left to show under it hides too
+  document.querySelectorAll('.sk-pal-body > .sk-grid > .sk-grp, .sk-sec > .sk-grid > .sk-grp').forEach((h) => {
+    let any = false;
+    for (let n = h.nextElementSibling; n && !n.classList.contains('sk-grp'); n = n.nextElementSibling) if (!n.hidden) { any = true; break; }
+    h.hidden = !any;
+  });
+}
+syncFields();
 
 for (const [id, label, tip, icon] of TOOL_DEFS) {
   const b = document.createElement('button');
