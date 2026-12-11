@@ -407,6 +407,8 @@ uniform vec4 u_pm;       // photo uv = uv * pm.xy + pm.zw
 uniform float u_hasPhoto;
 uniform vec3 u_paste;
 uniform float u_artOn;
+uniform vec3 u_bg2;       // second paper colour (gradient)
+uniform float u_bgMode;   // 0 solid, 1 top → bottom, 2 radial
 uniform float u_grain;    // fine film grain
 uniform float u_mottle;   // soft blotchy paper texture
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -426,6 +428,10 @@ void main() {
     return;
   }
   vec3 c = u_bg;
+  if (u_bgMode > 0.5) {   // gradient paper: top → bottom, or centre → edge
+    float t = u_bgMode < 1.5 ? uv.y : clamp(length((uv - 0.5) * vec2(u_res.x / u_res.y, 1.0) / max(u_res.x / u_res.y, 1.0)) * 1.414, 0.0, 1.0);
+    c = mix(u_bg, u_bg2, t);
+  }
   if (u_hasPhoto > 0.5 && u_pa > 0.0) c = mix(c, texture2D(u_photo, uv * u_pm.xy + u_pm.zw).rgb, u_pa);
   if (u_artOn > 0.5) {
     vec4 t;

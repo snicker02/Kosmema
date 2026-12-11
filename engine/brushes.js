@@ -8,7 +8,7 @@ export const BRUSH_DEFAULTS = {
   angle: 0, angleJit: 0, randAngle: false, follow: false, scatter: 0,
   grid: false, gridSize: 4, gridType: 'square', gridSpokes: 12, onePerCell: true,
   shape2: 'off', shape3: 'off', seqMode: 'order', lens: 'off', lensAmt: 0.5, drip: 0, dripLen: 2,
-  angleStep: 0, radarRays: 0.35, rayW: 3, radarSnap: 0, streakLen: 8, streakCross: 0.3, streakMode: 'lines', glow: 0, glowSize: 1.5,
+  angleStep: 0, fanAngle: 90, fanEdge: 'arc', streakDir: 'follow', streakWJit: 0, radarRays: 0.35, rayW: 3, radarSnap: 0, streakLen: 8, streakCross: 0.3, streakMode: 'lines', glow: 0, glowSize: 1.5,
   spdSize: 0, spdWidth: 0, spdAlpha: 0, opacity: 1, reach: 10, density: 0.3, blend: 'normal'
 };
 
@@ -57,6 +57,7 @@ b('Retro', 'Iso cubes', { ...RT, shape: 'cubeFaces', sp: 0.5, fillA: 0.9, grid: 
 b('Retro', 'Iso faces', { ...RT, shape: 'diamond', sp: 0.2, fillA: 0.55, randAngle: true, angleStep: 60, sizeJit: 0.45, spacing: 200, size: 22 });
 b('Retro', 'Iso shards', { ...RT, shape: 'poly', sides: 3, fillA: 0.6, randAngle: true, angleStep: 60, sizeJit: 0.5, scatter: 0.5, spacing: 200, size: 24 });
 b('Retro', 'Iso slabs', { ...RT, shape: 'square', aspect: 3.5, fillA: 0.6, randAngle: true, angleStep: 60, sizeJit: 0.5, spacing: 180, size: 9 });
+b('Retro', 'Orange scaffold', { shape: 'none', path: 'streak', streakDir: 'random', angleStep: 45, streakMode: 'lines', streakLen: 8, streakCross: 0.7, streakWJit: 1, lineW: 5, opacity: 0.7, spacing: 60, size: 7 });
 b('Retro', 'Drip shards', { ...RT, shape: 'poly', sides: 3, fillA: 0.85, angle: 30, size: 18, sizeJit: 0.4, spacing: 220, drip: 0.7, dripLen: 3 });
 b('Retro', 'Drippy dots', { ...RT, size: 5, sizeJit: 0.5, scatter: 0.6, spacing: 160, drip: 0.6, dripLen: 4 });
 
@@ -158,6 +159,16 @@ b('Lines', 'Ladders', { shape: 'none', path: 'streak', streakMode: 'ladder', str
 b('Lines', 'Ladder bundle', { shape: 'none', path: 'streak', streakMode: 'ladder', streakLen: 12, streakCross: 0, lineW: 1.8, scatter: 0.6, sizeJit: 0.4, spacing: 120, size: 6 });
 b('Lines', 'Skyline needles', { shape: 'none', path: 'streak', streakMode: 'rise', streakLen: 16, lineW: 2.2, opacity: 0.9, spacing: 35, size: 6 });
 b('Lines', 'Light fan', { ...F, shape: 'wedge', sp: 0.02, path: 'rays', lineW: 0, opacity: 0.13, blend: 'screen', spacing: 70, size: 6 });
+b('Lines', 'Radial arcs', { shape: 'none', path: 'fan', fanAngle: 80, lineW: 1.2, spacing: 60, size: 6 });
+b('Lines', 'Wide arcs', { shape: 'none', path: 'fan', fanAngle: 150, lineW: 2, spacing: 110, size: 6 });
+b('Lines', 'Big sector', { ...F, shape: 'none', path: 'fan', fanAngle: 110, lineW: 0, spacing: 400, size: 6 });
+b('Lines', 'Pac', { ...F, shape: 'none', path: 'fan', fanAngle: 300, lineW: 0, spacing: 400, size: 6 });
+b('Lines', 'Triangle arcs', { shape: 'none', path: 'fan', fanEdge: 'tri', fanAngle: 50, lineW: 1.4, spacing: 70, size: 6 });
+b('Lines', 'Nested triangles', { shape: 'none', path: 'fan', fanEdge: 'straight', fanAngle: 60, lineW: 1.2, spacing: 90, size: 6 });
+b('Lines', 'Sector + arcs', { ...F, fillA: 0.35, shape: 'none', path: 'fan', fanAngle: 70, lineW: 1.2, spacing: 70, size: 6 });
+b('Lines', 'Scaffold', { shape: 'none', path: 'streak', streakDir: 'random', angleStep: 45, streakMode: 'lines', streakLen: 9, streakCross: 0.6, streakWJit: 0.8, lineW: 3.5, opacity: 0.75, spacing: 70, size: 6 });
+b('Lines', 'Barcode', { shape: 'none', path: 'streak', streakDir: 'fixed', angle: 0, streakMode: 'lines', streakLen: 10, streakCross: 0, streakWJit: 0.9, lineW: 6, scatter: 1.2, spacing: 70, size: 6 });
+b('Lines', 'Fixed streaks', { shape: 'none', path: 'streak', streakDir: 'fixed', angle: 0, streakMode: 'lines', streakLen: 18, streakCross: 0, streakWJit: 0.5, lineW: 1.5, scatter: 2, spacing: 40, size: 6 });
 b('Lines', 'Radar', { shape: 'none', path: 'radar', lineW: 1.6, radarRays: 0.35, rayW: 3, spacing: 45, size: 5 });
 b('Lines', 'Radar rings', { shape: 'none', path: 'radar', lineW: 1.4, radarRays: 0.25, rayW: 2.5, radarSnap: 5, spacing: 45, size: 5 });
 b('Lines', 'Spider web', { shape: 'none', path: 'radar', lineW: 0.7, radarRays: 0.6, rayW: 1, radarSnap: 3, spacing: 30, size: 4 });

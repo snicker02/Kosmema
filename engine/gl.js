@@ -227,6 +227,8 @@ export class Renderer {
     gl.uniform3fv(P.u.u_paste, o.paste || [0.1, 0.1, 0.11]);
     gl.uniform1f(P.u.u_artOn, o.artOn === false ? 0 : 1);
     gl.uniform1f(P.u.u_grain, o.grain || 0);
+    gl.uniform3fv(P.u.u_bg2, o.bg2 || o.bg);
+    gl.uniform1f(P.u.u_bgMode, o.bgMode || 0);
     gl.uniform1f(P.u.u_mottle, o.mottle || 0);
     const loc = gl.getAttribLocation(P.p, 'a_pos');
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
