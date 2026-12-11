@@ -69,6 +69,7 @@ The app uses WebGL1 and has no dependencies. Desktop and phone layouts come from
 
 ## Changelog
 
+- **2.8.0**: 16 more blend modes: Multiply, Overlay, Soft light, Hard light, Darken, Lighten, Difference, Exclusion, Color dodge, Color burn, Subtract, Divide, Hue, Saturation, Color, Luminosity. Each mixes the stroke with what is already drawn under it; over empty canvas a stroke paints as Normal.
 - **2.7.1**: Open (and drag-and-drop) now also loads preset files, such as the one Export saves with "Also save the preset", instead of saying "missing strokes"; Presets > Load preset from file opens a drawing file as a drawing.
 - **2.7.0**: electronic schematic symbols as shapes (resistor, capacitor, inductor, diode, LED, ground, transistor, IC chip with Sides = pins, op-amp, battery, switch, and Schematic for a random mix) and a Circuit path that wires them together: right-angle schematic wires or 45° PCB traces, with Branches tying parts to nearby wires (junction dots or pads). New Circuit brush category: Schematic, Resistor chain, RC ladder, Logic board, PCB traces, PCB chips, Blinkenlights, Grid circuit, Bare wires.
 - **2.6.0**: reset buttons: each palette header resets its whole section, and each group heading resets just that group, back to the defaults (on phones, at the top of each tab).

@@ -1,12 +1,15 @@
 // Kosmema — WebGL1 renderer: the art layer (premultiplied RGBA texture at the canvas resolution), stamp batches
 // drawn into it, the photo, and the composite shown on screen / read back for export and video.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { STAMP_VS, STAMP_FS, VIEW_VS, VIEW_FS } from './shaders.js';
+import { STAMP_VS, STAMP_FS, VIEW_VS, VIEW_FS, BLEND_FS } from './shaders.js';
 import { SEGMENT_ID } from './util.js';
 
 const MAXQ = 16000;          // quads per draw call (Uint16 indices)
 const FPV = 22;              // floats per vertex
 const PAD = 1.5;             // anti-alias margin in pixels
+// blend modes done in a shader pass (the rest are plain GL blend functions)
+export const SHADER_BLENDS = { multiply: 1, overlay: 2, softlight: 3, hardlight: 4, darken: 5, lighten: 6, difference: 7, exclusion: 8,
+  dodge: 9, burn: 10, subtract: 11, hue: 12, saturation: 13, color: 14, luminosity: 15, divide: 16 };
 
 function compile(gl, type, src) {
   const s = gl.createShader(type);
@@ -32,6 +35,8 @@ export class Renderer {
     this.gl = gl; this.canvas = canvas;
     this.stamp = program(gl, STAMP_VS, STAMP_FS);
     this.view = program(gl, VIEW_VS, VIEW_FS);
+    this.blendP = program(gl, VIEW_VS, BLEND_FS);
+    this.scratch = null;   // { top, base } at the size of the last target blended into
     this.attr = ['a_pos', 'a_loc', 'a_col', 'a_shp', 'a_ex', 'a_dec', 'a_ctr'].map((n) => gl.getAttribLocation(this.stamp.p, n));
     this.sizes = [2, 2, 4, 4, 4, 4, 2];
     this.quad = gl.createBuffer();
@@ -198,12 +203,69 @@ export class Renderer {
   // draw into a target (default: the art layer); S = pixels per su of that target
   drawStamps(stamps, S, blend, target, lens) {
     if (!stamps || !stamps.length) return;
+    if (SHADER_BLENDS[blend]) { this._drawBlended(stamps, S, SHADER_BLENDS[blend], target || this.art, lens); return; }
     const gl = this.gl, t = target || this.art;
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
     gl.viewport(0, 0, t.w, t.h);
     this._blend(blend);
     this._drawStampList(stamps, S, [2 / t.w, 2 / t.h, -1, -1], 1, blend === 'erase' ? null : lens, [t.w, t.h]);
     gl.disable(gl.BLEND);
+  }
+
+  // shader blend modes: the batch goes onto a clear scratch layer, then one pass mixes it into the target.
+  // Everything is clipped (scissor) to the batch's bounding box, so a small stroke stays cheap on a big canvas.
+  _drawBlended(stamps, S, mode, t, lens) {
+    const gl = this.gl;
+    let sc = this.scratch;
+    if (!sc || sc.top.w !== t.w || sc.top.h !== t.h) {
+      if (sc) { this.freeTarget(sc.top); this.freeTarget(sc.base); }
+      sc = this.scratch = { top: this.makeTarget(t.w, t.h), base: this.makeTarget(t.w, t.h) };
+    }
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const st of stamps) {
+      const g = st.glow || 0;
+      if (st.k === 1) {
+        const m = st.w / 2 + g;
+        x0 = Math.min(x0, st.x - m, st.x2 - m); x1 = Math.max(x1, st.x + m, st.x2 + m);
+        y0 = Math.min(y0, st.y - m, st.y2 - m); y1 = Math.max(y1, st.y + m, st.y2 + m);
+      } else {
+        const m = Math.hypot(st.r * (st.asp || 1) * 1.2, st.r * 1.2) + (st.wl || 0) + g;
+        x0 = Math.min(x0, st.x - m); x1 = Math.max(x1, st.x + m); y0 = Math.min(y0, st.y - m); y1 = Math.max(y1, st.y + m);
+      }
+    }
+    const bx = Math.max(0, Math.floor(x0 * S) - 3), by = Math.max(0, Math.floor(y0 * S) - 3);
+    const bw = Math.min(t.w, Math.ceil(x1 * S) + 3) - bx, bh = Math.min(t.h, Math.ceil(y1 * S) + 3) - by;
+    if (bw <= 0 || bh <= 0) return;
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(bx, by, bw, bh);
+    // 1. the batch alone, painted Normal on the clear scratch layer
+    gl.bindFramebuffer(gl.FRAMEBUFFER, sc.top.fb);
+    gl.viewport(0, 0, t.w, t.h);
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    this._blend('normal');
+    this._drawStampList(stamps, S, [2 / t.w, 2 / t.h, -1, -1], 1, lens, [t.w, t.h]);
+    gl.disable(gl.BLEND);
+    // 2. a copy of the target as it was
+    gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
+    gl.bindTexture(gl.TEXTURE_2D, sc.base.tex);
+    gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, bx, by, bx, by, bw, bh);
+    // 3. mix them back into the target
+    const P = this.blendP;
+    gl.viewport(0, 0, t.w, t.h);
+    gl.useProgram(P.p);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sc.base.tex);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, sc.top.tex);
+    gl.uniform1i(P.u.u_base, 0); gl.uniform1i(P.u.u_top, 1);
+    gl.uniform2f(P.u.u_res, t.w, t.h);
+    gl.uniform1f(P.u.u_mode, mode);
+    const loc = gl.getAttribLocation(P.p, 'a_pos');
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.disableVertexAttribArray(loc);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.disable(gl.SCISSOR_TEST);
   }
 
   // composite: o = { bg:[r,g,b], photoA, pm:[sx,sy,ox,oy], paste:[r,g,b], off:[x,y,zoom], art (target), artOn }
@@ -285,6 +347,9 @@ export class Renderer {
       return this.read(out);
     } finally {
       this.freeTarget(layer); this.freeTarget(out);
+      if (this.scratch && this.scratch.top.w === w && this.scratch.top.h === h && (w !== this.art.w || h !== this.art.h)) {
+        this.freeTarget(this.scratch.top); this.freeTarget(this.scratch.base); this.scratch = null;   // export-size scratch: let it go
+      }
     }
   }
   // the current art layer composited at w × h (video frames)
