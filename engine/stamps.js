@@ -73,6 +73,7 @@ export class StrokeGen {
     const out = { segs: [], shapes: [] };
     upto = Math.min(upto, this.count());
     while (this.i < upto) this._point(this.i++, out);
+    if (!this.st.live && !this.tipped && this.i >= this.count() && this.count()) { this.tipped = true; this._fanTip(out); }
     return out.segs.length ? out.segs.concat(out.shapes) : out.shapes;
   }
 
@@ -219,19 +220,8 @@ export class StrokeGen {
         if (R() < (s.streakCross || 0)) one(ang + Math.PI / 2);
       }
       else if (path === 'fan' && this.first) {   // radial arcs: an arc round the stroke's start, spanning Fan angle, plus its two edges
-        const cx = this.first[0], cy = this.first[1], rr = Math.hypot(x - cx, y - cy);
-        if (rr > 1e-4 && lw > 0) {
-          const ang = Math.atan2(y - cy, x - cx), half = ((s.fanAngle || 90) * Math.PI) / 360;
-          const n = Math.min(400, Math.max(2, Math.ceil((2 * half * rr) / 0.004)));
-          let px = cx + Math.cos(ang - half) * rr, py = cy + Math.sin(ang - half) * rr;
-          segs.push([cx, cy, px, py, 0.9]);
-          for (let i = 1; i <= n; i++) {
-            const t = ang - half + (2 * half * i) / n, qx = cx + Math.cos(t) * rr, qy = cy + Math.sin(t) * rr;
-            segs.push([px, py, qx, qy, 1]);
-            px = qx; py = qy;
-          }
-          segs.push([cx, cy, px, py, 0.9]);
-        }
+        // (Fan edge 'straight': a straight base instead of the arc, so the stroke leaves nested triangles)
+        this._fanSegs(this.first[0], this.first[1], x, y, s.fanEdge === 'straight' ? 'straight' : 'arc', segs);
       }
       else if (path === 'radar' && this.first) {   // rays from the stroke's start + arcs around it between stamps
         const cx = this.first[0], cy = this.first[1];
@@ -308,6 +298,48 @@ export class StrokeGen {
       shapes = dl > 1e-4 ? [[fx, fy, dl, Math.atan2(y - fy, x - fx) + Math.PI / 2, 32]] : [];
     }
     this._emit(segs, shapes, base, lw, wm, out, 0);
+  }
+
+  // one radial-arcs step from (cx, cy) out to (x, y): the two edges plus an arc ('arc') or a straight base ('straight')
+  _fanSegs(cx, cy, x, y, mode, segs) {
+    const rr = Math.hypot(x - cx, y - cy);
+    if (rr <= 1e-4) return;
+    const ang = Math.atan2(y - cy, x - cx), half = ((this.s.fanAngle || 90) * Math.PI) / 360;
+    if (mode === 'straight' && half < 1.45) {   // up to ~166°: a triangle with its base square to the drag
+      const e = rr / Math.cos(half);
+      const ax = cx + Math.cos(ang - half) * e, ay = cy + Math.sin(ang - half) * e;
+      const bx = cx + Math.cos(ang + half) * e, by = cy + Math.sin(ang + half) * e;
+      segs.push([cx, cy, ax, ay, 0.9], [ax, ay, bx, by, 1], [cx, cy, bx, by, 0.9]);
+      return;
+    }
+    const n = Math.min(400, Math.max(2, Math.ceil((2 * half * rr) / 0.004)));
+    let px = cx + Math.cos(ang - half) * rr, py = cy + Math.sin(ang - half) * rr;
+    segs.push([cx, cy, px, py, 0.9]);
+    for (let i = 1; i <= n; i++) {
+      const t = ang - half + (2 * half * i) / n, qx = cx + Math.cos(t) * rr, qy = cy + Math.sin(t) * rr;
+      segs.push([px, py, qx, qy, 1]);
+      px = qx; py = qy;
+    }
+    segs.push([cx, cy, px, py, 0.9]);
+  }
+
+  // Fan edge 'tri' (arcs in a triangle): the triangle round the arcs, from the start to where the pen is.
+  // It follows the pen while drawing (tip) and is kept once, when the stroke ends (feed past the last point).
+  _fanTip(out) {
+    const s = this.s;
+    if (this.path !== 'fan' || s.fanEdge !== 'tri' || !this.first || !this.prev) return;
+    const lw = Math.max(0, s.lineW) / 1000;
+    if (lw <= 0) return;
+    const segs = [];
+    this._fanSegs(this.first[0], this.first[1], this.prev[0], this.prev[1], 'straight', segs);
+    if (!segs.length) return;
+    const base = { dist: this.dist, r: s.size / 200, hj: 0, lj: 0, sw: 0, a: clamp(s.opacity, 0, 1) };
+    this._emit(segs, [], base, lw, 1, out, 0);
+  }
+  tip() {
+    const out = { segs: [], shapes: [] };
+    this._fanTip(out);
+    return out.segs;
   }
 
   // grid snapping: square, hex (pointy-top rows), triangle (alternating up / down cells, down ones turned 180°)
@@ -472,7 +504,7 @@ export class StrokeGen {
 
 // the settings a stroke keeps (everything that shapes its stamps)
 export const STROKE_KEYS = [
-  'angleStep', 'fanAngle', 'streakDir', 'streakWJit', 'drip', 'dripLen', 'glow', 'glowSize', 'streakLen', 'streakCross', 'streakMode', 'radarRays', 'rayW', 'radarSnap', 'shape', 'shape2', 'shape3', 'seqMode', 'lens', 'lensAmt', 'gridType', 'gridSpokes', 'path', 'spacing', 'count', 'nest', 'twist', 'stackY', 'aspect', 'sides', 'sp',
+  'angleStep', 'fanAngle', 'fanEdge', 'streakDir', 'streakWJit', 'drip', 'dripLen', 'glow', 'glowSize', 'streakLen', 'streakCross', 'streakMode', 'radarRays', 'rayW', 'radarSnap', 'shape', 'shape2', 'shape3', 'seqMode', 'lens', 'lensAmt', 'gridType', 'gridSpokes', 'path', 'spacing', 'count', 'nest', 'twist', 'stackY', 'aspect', 'sides', 'sp',
   'size', 'sizeJit', 'outline', 'stripes', 'stripeGap', 'lineW', 'fill', 'fillA', 'shade', 'metal',
   'angle', 'angleJit', 'randAngle', 'follow',
   'scatter', 'grid', 'gridSize', 'onePerCell', 'spdSize', 'spdWidth', 'spdAlpha', 'pressure', 'opacity',

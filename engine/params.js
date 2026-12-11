@@ -50,6 +50,7 @@ export function sections(app) {
         { id: 'streakLen', label: 'Line length ×', value: D.streakLen, min: 1, max: 60, step: 0.1, rnd: [3, 20], keys: 'streak long' },
         { id: 'streakCross', label: 'Crosswise', value: D.streakCross, min: 0, max: 1, step: 0.01, rnd: [0, 0.6], keys: 'perpendicular cross' },
         { id: 'fanAngle', label: 'Fan angle', value: D.fanAngle, min: 10, max: 340, step: 1, unit: '°', rnd: [40, 200], keys: 'radial arcs sector pac wifi wedge' },
+        { id: 'fanEdge', label: 'Fan edge', value: D.fanEdge, options: [{ value: 'arc', label: 'Arcs' }, { value: 'straight', label: 'Straight' }, { value: 'tri', label: 'Arcs in a triangle' }], keys: 'radial arcs triangle straight base' },
         { id: 'radarRays', label: 'Radar rays', value: D.radarRays, min: 0, max: 1, step: 0.01, rnd: [0.1, 0.7], keys: 'spokes radial' },
         { id: 'rayW', label: 'Ray width ×', value: D.rayW, min: 0.2, max: 10, step: 0.01, rnd: [0.6, 5] },
         { id: 'radarSnap', label: 'Ring spacing', value: D.radarSnap, min: 0, max: 20, step: 0.1, rnd: [0, 8], rndZero: 0.4, unit: '%', keys: 'radar rings concentric' }

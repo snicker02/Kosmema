@@ -1,16 +1,16 @@
 // Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
 // A spiritual successor to Deco Sketch by Ben Guerrette. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { Renderer } from './engine/gl.js?v=2.0.0';
-import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=2.0.0';
-import { Photo, decodeImage } from './engine/photo.js?v=2.0.0';
-import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=2.0.0';
-import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=2.0.0';
-import { buildField, traceLines } from './engine/auto.js?v=2.0.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=2.0.0';
-import { hexRgb, rgbHex, hslRgb, clamp, mulberry32 } from './engine/util.js?v=2.0.0';
+import { Renderer } from './engine/gl.js?v=2.1.0';
+import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=2.1.0';
+import { Photo, decodeImage } from './engine/photo.js?v=2.1.0';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=2.1.0';
+import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=2.1.0';
+import { buildField, traceLines } from './engine/auto.js?v=2.1.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=2.1.0';
+import { hexRgb, rgbHex, hslRgb, clamp, mulberry32 } from './engine/util.js?v=2.1.0';
 
-const APP = 'Kosmema', VERSION = '2.0.0';
+const APP = 'Kosmema', VERSION = '2.1.0';
 const $ = (id) => document.getElementById(id);
 const gridOv = $('gridov');
 const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
@@ -226,6 +226,7 @@ function startStroke(nx, ny, p) {
   if (curPoly) endPoly();
   if (tool === 'erase') flushGrowing();   // settle growing shapes first, so the eraser reaches them
   const st = newStroke();
+  st.live = true;   // still being drawn: end-of-stroke extras (the Arcs-in-a-triangle outline) wait for release
   doc.strokes.push(st);
   const guide = shiftDown ? 'line' : kit.get('guide');
   live = { st, e: env(), t0: performance.now(), sm: [nx, ny], frame: st.s.path === 'frame', guide: st.s.path === 'frame' ? 'free' : guide, a: [nx, ny] };
@@ -274,6 +275,7 @@ function pushPoint(nx, ny, p, t) {
   }
   st.pts.push(+nx.toFixed(5), +ny.toFixed(5), Math.round(t), +p.toFixed(3));
   emitStamps(live.gen.feed(st.pts.length >> 2), live.e.S, st);
+  if (st.s.path === 'fan' && st.s.fanEdge === 'tri') { const tp = live.gen.tip(); preview = tp.length ? tp : null; }
   requestDraw();
 }
 function moveStroke(nx, ny, p, time) {
@@ -285,6 +287,7 @@ function moveStroke(nx, ny, p, time) {
 }
 function endStroke(nx, ny, p, time) {
   if (!live) return;
+  delete live.st.live;
   if (live.frame || live.guide !== 'free') {
     if (nx != null) pushPoint(nx, ny, p, time - live.t0);
     preview = null;
@@ -295,6 +298,11 @@ function endStroke(nx, ny, p, time) {
   } else if (nx != null && kit.get('smooth') > 0.05) {
     const pts = live.st.pts, n = pts.length;
     if (Math.hypot(nx - pts[n - 4], ny - pts[n - 3]) > 1e-4) pushPoint(nx, ny, p, time - live.t0);
+  }
+  if (!live.frame && live.guide === 'free') {   // end-of-stroke extras (Arcs in a triangle keeps its outline)
+    const tail = live.gen.feed(live.st.pts.length >> 2);
+    if (tail.length) emitStamps(tail, live.e.S, live.st);
+    preview = null; requestDraw();
   }
   undoSt.push({ t: 'add', st: live.st }); redoSt = [];
   live = null; dirty = true; syncHistory(); syncPolyButtons();

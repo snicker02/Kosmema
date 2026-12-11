@@ -8,7 +8,7 @@ export const BRUSH_DEFAULTS = {
   angle: 0, angleJit: 0, randAngle: false, follow: false, scatter: 0,
   grid: false, gridSize: 4, gridType: 'square', gridSpokes: 12, onePerCell: true,
   shape2: 'off', shape3: 'off', seqMode: 'order', lens: 'off', lensAmt: 0.5, drip: 0, dripLen: 2,
-  angleStep: 0, fanAngle: 90, streakDir: 'follow', streakWJit: 0, radarRays: 0.35, rayW: 3, radarSnap: 0, streakLen: 8, streakCross: 0.3, streakMode: 'lines', glow: 0, glowSize: 1.5,
+  angleStep: 0, fanAngle: 90, fanEdge: 'arc', streakDir: 'follow', streakWJit: 0, radarRays: 0.35, rayW: 3, radarSnap: 0, streakLen: 8, streakCross: 0.3, streakMode: 'lines', glow: 0, glowSize: 1.5,
   spdSize: 0, spdWidth: 0, spdAlpha: 0, opacity: 1, reach: 10, density: 0.3, blend: 'normal'
 };
 
@@ -163,6 +163,8 @@ b('Lines', 'Radial arcs', { shape: 'none', path: 'fan', fanAngle: 80, lineW: 1.2
 b('Lines', 'Wide arcs', { shape: 'none', path: 'fan', fanAngle: 150, lineW: 2, spacing: 110, size: 6 });
 b('Lines', 'Big sector', { ...F, shape: 'none', path: 'fan', fanAngle: 110, lineW: 0, spacing: 400, size: 6 });
 b('Lines', 'Pac', { ...F, shape: 'none', path: 'fan', fanAngle: 300, lineW: 0, spacing: 400, size: 6 });
+b('Lines', 'Triangle arcs', { shape: 'none', path: 'fan', fanEdge: 'tri', fanAngle: 50, lineW: 1.4, spacing: 70, size: 6 });
+b('Lines', 'Nested triangles', { shape: 'none', path: 'fan', fanEdge: 'straight', fanAngle: 60, lineW: 1.2, spacing: 90, size: 6 });
 b('Lines', 'Sector + arcs', { ...F, fillA: 0.35, shape: 'none', path: 'fan', fanAngle: 70, lineW: 1.2, spacing: 70, size: 6 });
 b('Lines', 'Scaffold', { shape: 'none', path: 'streak', streakDir: 'random', angleStep: 45, streakMode: 'lines', streakLen: 9, streakCross: 0.6, streakWJit: 0.8, lineW: 3.5, opacity: 0.75, spacing: 70, size: 6 });
 b('Lines', 'Barcode', { shape: 'none', path: 'streak', streakDir: 'fixed', angle: 0, streakMode: 'lines', streakLen: 10, streakCross: 0, streakWJit: 0.9, lineW: 6, scatter: 1.2, spacing: 70, size: 6 });
