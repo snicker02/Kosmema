@@ -1,16 +1,16 @@
 // Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
 // A spiritual successor to Deco Sketch by Ben Guerrette. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { Renderer } from './engine/gl.js?v=2.8.0';
-import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=2.8.0';
-import { Photo, decodeImage } from './engine/photo.js?v=2.8.0';
-import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=2.8.0';
-import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=2.8.0';
-import { buildField, traceLines } from './engine/auto.js?v=2.8.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=2.8.0';
-import { hexRgb, rgbHex, hslRgb, clamp, mulberry32 } from './engine/util.js?v=2.8.0';
+import { Renderer } from './engine/gl.js?v=2.9.0';
+import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=2.9.0';
+import { Photo, decodeImage } from './engine/photo.js?v=2.9.0';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=2.9.0';
+import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=2.9.0';
+import { buildField, traceLines } from './engine/auto.js?v=2.9.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=2.9.0';
+import { hexRgb, rgbHex, hslRgb, clamp, mulberry32, SHAPES, SHAPE_GROUPS } from './engine/util.js?v=2.9.0';
 
-const APP = 'Kosmema', VERSION = '2.8.0';
+const APP = 'Kosmema', VERSION = '2.9.0';
 const $ = (id) => document.getElementById(id);
 const gridOv = $('gridov');
 const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
@@ -1377,7 +1377,8 @@ installResets(SECTION_DEFS);
 
 // Settings that only matter in some cases are hidden until they do: Path settings by path, swatches by color mode,
 // copy settings once there are copies, and so on. Starred copies on the view stay as they are.
-var LINE_PATHS = ['chain', 'poly', 'rays', 'echo', 'web', 'radar', 'streak', 'fan', 'fur', 'speed', 'frame', 'circuit'];
+var LINE_PATHS = ['chain', 'poly', 'rays', 'echo', 'web', 'radar', 'streak', 'fan', 'fur', 'speed', 'frame', 'circuit', 'flow', 'metro', 'stars', 'staff', 'molecule'];
+var BRANCH_PATHS = ['circuit', 'flow', 'metro', 'stars', 'molecule'];
 var SIDES_SHAPES = ['poly', 'star', 'flower', 'gear', 'asterisk', 'blob', 'sunburst', 'fan', 'ziggurat', 'portal', 'chevrons', 'fountain', 'column', 'lattice', 'chip', 'schematic'];
 var PLAIN_SHAPES = ['circle', 'square', 'poly', 'heart', 'dome', 'none'];   // no Shape detail
 function shapesInUse(v) {
@@ -1411,7 +1412,7 @@ var FIELD_RULES = {
   rayW: (v) => v.path === 'radar',
   radarSnap: (v) => v.path === 'radar',
   circuitStyle: (v) => v.path === 'circuit',
-  circuitBranch: (v) => v.path === 'circuit',
+  circuitBranch: (v) => BRANCH_PATHS.includes(v.path),
   // Size & angle
   shade: (v) => v.outline > 0,
   stripeGap: (v) => v.stripes > 1 || v.path === 'speed' || v.path === 'frame',
@@ -1456,9 +1457,29 @@ var FIELD_RULES = {
   // Canvas
   bg2: (v) => v.bgMode !== 'solid'
 };
+// the Shape menus are long: sort their options into labelled groups (Basic, Art Deco, Electronics, ...)
+function groupShapeMenus() {
+  for (const id of ['shape', 'shape2', 'shape3']) {
+    for (const sel of document.querySelectorAll('[data-id="' + id + '"] select.sk-sel')) {
+      if (sel.querySelector('optgroup')) continue;
+      const off = id === 'shape' ? 0 : 1, opts = [...sel.options];
+      const groups = SHAPE_GROUPS.map((g) => { const og = document.createElement('optgroup'); og.label = g[0]; return og; });
+      const other = document.createElement('optgroup'); other.label = 'Other';
+      opts.forEach((o, i) => {
+        if (i < off) return;
+        const sh = SHAPES[i - off];
+        if (!sh) return;
+        const gi = SHAPE_GROUPS.findIndex((g) => sh[2] >= g[1] && sh[2] <= g[2]);
+        (gi >= 0 ? groups[gi] : other).appendChild(o);
+      });
+      for (const og of groups.concat(other)) if (og.children.length) sel.appendChild(og);
+    }
+  }
+}
 var fieldCells = {}, fieldShown = '';
 function syncFields() {
   if (!FIELD_RULES || !kit) return;   // before setup finishes
+  groupShapeMenus();
   const v = kit.values, flags = {};
   let key = '';
   for (const id in FIELD_RULES) { flags[id] = !!FIELD_RULES[id](v); key += flags[id] ? '1' : '0'; }

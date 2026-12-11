@@ -12,7 +12,7 @@ export const BRUSH_DEFAULTS = {
   spdSize: 0, spdWidth: 0, spdAlpha: 0, opacity: 1, reach: 10, density: 0.3, blend: 'normal'
 };
 
-export const CATEGORIES = ['Art Deco', 'Retro', 'Lens', 'Circles', 'Blocks', 'Triangles', 'Polygons', 'Stars', 'Lines', 'Webs', 'Organic', 'Mosaic', 'Neon', 'Circuit'];
+export const CATEGORIES = ['Art Deco', 'Retro', 'Lens', 'Circles', 'Blocks', 'Triangles', 'Polygons', 'Stars', 'Lines', 'Webs', 'Organic', 'Mosaic', 'Neon', 'Circuit', 'Diagrams', 'Symbols'];
 
 const B = [];
 const b = (cat, name, o) => B.push({ cat, name, id: (cat + '-' + name).toLowerCase().replace(/[^a-z0-9]+/g, '-'), set: o });
@@ -242,6 +242,31 @@ b('Circuit', 'PCB chips', { ...CF, shape: 'chip', sides: 5, size: 10, spacing: 1
 b('Circuit', 'Blinkenlights', { ...CF, shape: 'led', size: 6, spacing: 140, lineW: 2.5, glow: 0.5, glowSize: 1.5, circuitBranch: 0.2 });
 b('Circuit', 'Grid circuit', { ...CF, shape: 'schematic', size: 6, spacing: 100, lineW: 2.5, grid: true, gridType: 'square', gridSize: 6, onePerCell: true, circuitBranch: 0.35 });
 b('Circuit', 'Bare wires', { ...CF, shape: 'none', spacing: 120, size: 6, lineW: 2.5, circuitStyle: 'pcb', circuitBranch: 0.5 });
+b('Circuit', 'Logic gates', { ...CF, shape: 'gates', sp: 0.1, size: 7, spacing: 150, lineW: 2.6, circuitBranch: 0.4 });
+b('Circuit', 'Digital board', { ...CF, shape: 'gates', shape2: 'chip', seqMode: 'random', sides: 4, sp: 0.1, size: 8, spacing: 150, lineW: 3, circuitStyle: 'pcb', circuitBranch: 0.5 });
+b('Circuit', 'Radio shack', { ...CF, shape: 'antenna', shape2: 'schematic', shape3: 'speaker', seqMode: 'random', sp: 0.1, size: 7, spacing: 140, lineW: 2.6, circuitBranch: 0.3 });
+const SY = { fill: true, fillA: 1, outline: 0, sp: 0.3, aspect: 1 };
+b('Diagrams', 'Flowchart', { ...SY, shape: 'flowmix', path: 'flow', sp: 0.25, aspect: 1.35, size: 7, spacing: 300, lineW: 2.6, circuitBranch: 0.15 });
+b('Diagrams', 'Decision tree', { ...SY, shape: 'decision', shape2: 'process', path: 'flow', sp: 0.25, aspect: 1.3, size: 7, spacing: 300, lineW: 2.6, circuitBranch: 0.3 });
+b('Diagrams', 'Subway map', { shape: 'circle', fill: false, outline: 3, path: 'metro', size: 2.6, spacing: 420, lineW: 9, circuitBranch: 0.45 });
+b('Diagrams', 'Thin metro', { shape: 'circle', fill: false, outline: 2, path: 'metro', size: 1.6, spacing: 380, lineW: 4.5, circuitBranch: 0.35 });
+b('Diagrams', 'Molecule', { shape: 'none', path: 'molecule', size: 3.4, spacing: 55, lineW: 2.2, circuitBranch: 0.35, sp: 0.35 });
+b('Diagrams', 'Benzene chain', { shape: 'none', path: 'molecule', size: 3.4, spacing: 55, lineW: 2.2, circuitBranch: 0.85, sp: 0.35 });
+b('Diagrams', 'Constellation', { ...SY, shape: 'sparkle', path: 'stars', size: 2.6, sizeJit: 0.6, spacing: 450, scatter: 3, lineW: 1, circuitBranch: 0.25, glow: 0.35, glowSize: 2 });
+b('Diagrams', 'Star chart', { ...SY, shape: 'circle', path: 'stars', size: 1.1, sizeJit: 0.8, spacing: 500, scatter: 4, lineW: 0.8, circuitBranch: 0.4 });
+b('Diagrams', 'Music staff', { ...SY, shape: 'notes', path: 'staff', sp: 0.3, size: 7, spacing: 130, lineW: 1.4 });
+b('Symbols', 'Floating notes', { ...SY, shape: 'notes', sp: 0.35, size: 6, sizeJit: 0.3, spacing: 180, scatter: 2, angleJit: 0.08 });
+b('Symbols', 'Alchemy', { ...SY, shape: 'alchemy', size: 6, spacing: 170 });
+b('Symbols', 'Zodiac', { ...SY, shape: 'zodiac', size: 6, spacing: 170 });
+b('Symbols', 'Planets & signs', { ...SY, shape: 'astro', size: 5, sizeJit: 0.3, spacing: 170, scatter: 1 });
+b('Symbols', 'Map signs', { ...SY, shape: 'mapsigns', size: 6, sizeJit: 0.3, spacing: 140, scatter: 1 });
+b('Symbols', 'Forest', { ...SY, shape: 'pine', shape2: 'tree', seqMode: 'random', size: 5, sizeJit: 0.4, spacing: 70, scatter: 1.5 });
+b('Symbols', 'Compass roses', { ...SY, shape: 'compass', sp: 0.2, size: 9, spacing: 200 });
+b('Symbols', 'Seed of life', { ...SY, shape: 'seed', sp: 0.12, size: 12, spacing: 120 });
+b('Symbols', 'Flower of life', { ...SY, shape: 'flowerlife', sp: 0.05, size: 14, spacing: 140 });
+b('Symbols', "Metatron's cube", { ...SY, shape: 'metatron', sp: 0.04, size: 14, spacing: 160 });
+b('Symbols', 'Vesica chain', { ...SY, shape: 'vesica', sp: 0.15, size: 8, spacing: 50, follow: true });
+b('Symbols', 'Three rings', { ...SY, shape: 'rings3', sp: 0.2, size: 8, spacing: 120, randAngle: true });
 
 export const BRUSHES = B;
 

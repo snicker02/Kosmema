@@ -59,7 +59,46 @@ export const SHAPES = [
   ['resistor', 'Resistor', 35], ['capacitor', 'Capacitor', 36], ['inductor', 'Inductor (coil)', 37], ['diode', 'Diode', 38],
   ['led', 'LED', 39], ['ground', 'Ground', 40], ['transistor', 'Transistor', 41], ['chip', 'IC chip', 42],
   ['opamp', 'Op-amp', 43], ['battery', 'Battery', 44], ['switch', 'Switch', 45], ['schematic', 'Schematic (mixed parts)', 46],
+  ['fuse', 'Fuse', 47], ['pot', 'Potentiometer', 48], ['crystal', 'Crystal', 49], ['lamp', 'Lamp', 50], ['speaker', 'Speaker', 51],
+  ['antenna', 'Antenna', 52], ['motor', 'Motor', 53], ['transformer', 'Transformer', 54],
+  ['and', 'AND gate', 55], ['or', 'OR gate', 56], ['not', 'NOT gate', 57], ['nand', 'NAND gate', 58], ['nor', 'NOR gate', 59],
+  ['xor', 'XOR gate', 60], ['gates', 'Logic gates (mixed)', 61],
+  ['fire', 'Fire △', 62], ['water', 'Water ▽', 63], ['air', 'Air', 64], ['earth', 'Earth', 65], ['mercury', 'Mercury ☿', 66],
+  ['sulfur', 'Sulfur', 67], ['salt', 'Salt', 68], ['alchemy', 'Alchemy (mixed)', 69],
+  ['sun', 'Sun ☉', 70], ['moon', 'Moon ☽', 71], ['mars', 'Mars ♂', 72], ['venus', 'Venus ♀', 73], ['jupiter', 'Jupiter ♃', 74], ['saturn', 'Saturn ♄', 75],
+  ['aries', 'Aries ♈', 76], ['taurus', 'Taurus ♉', 77], ['gemini', 'Gemini ♊', 78], ['cancer', 'Cancer ♋', 79], ['leo', 'Leo ♌', 80],
+  ['virgo', 'Virgo ♍', 81], ['libra', 'Libra ♎', 82], ['scorpio', 'Scorpio ♏', 83], ['sagittarius', 'Sagittarius ♐', 84],
+  ['capricorn', 'Capricorn ♑', 85], ['aquarius', 'Aquarius ♒', 86], ['pisces', 'Pisces ♓', 87], ['zodiac', 'Zodiac (mixed)', 88],
+  ['astro', 'Planets + zodiac (mixed)', 89],
+  ['whole', 'Whole note', 90], ['half', 'Half note', 91], ['quarter', 'Quarter note', 92], ['eighth', 'Eighth note', 93],
+  ['beamed', 'Beamed eighths', 94], ['rest', 'Quarter rest', 95], ['treble', 'Treble clef', 96], ['bass', 'Bass clef', 97],
+  ['sharp', 'Sharp ♯', 98], ['flat', 'Flat ♭', 99], ['notes', 'Notes (mixed)', 100],
+  ['compass', 'Compass rose', 101], ['mountains', 'Mountains', 102], ['pine', 'Pine tree', 103], ['tree', 'Round tree', 104],
+  ['waves', 'Waves', 105], ['mapsigns', 'Map signs (mixed)', 106],
+  ['vesica', 'Vesica piscis', 107], ['seed', 'Seed of life', 108], ['flowerlife', 'Flower of life', 109], ['metatron', "Metatron's cube", 110],
+  ['rings3', 'Three rings', 111],
+  ['process', 'Process box', 112], ['decision', 'Decision diamond', 113], ['terminal', 'Start / end', 114], ['data', 'Data (slanted)', 115],
+  ['flowmix', 'Flowchart (mixed)', 116],
+  ['atomO', 'Atom O', 117], ['atomN', 'Atom N', 118], ['atomS', 'Atom S', 119], ['atomH', 'Atom H', 120], ['atomF', 'Atom F', 121],
   ['none', 'None (lines only)', -1]
 ];
 export const SHAPE_ID = Object.fromEntries(SHAPES.map((s) => [s[0], s[2]]));
 export const SEGMENT_ID = 30;
+
+// Shape groups for the Shape menus (by id range)
+export const SHAPE_GROUPS = [
+  ['Basic', 0, 20], ['Art Deco', 21, 34], ['Electronics', 35, 54], ['Logic gates', 55, 61], ['Alchemy', 62, 69],
+  ['Astrology', 70, 89], ['Music', 90, 100], ['Map signs', 101, 106], ['Sacred geometry', 107, 111],
+  ['Flowchart', 112, 116], ['Atoms', 117, 121]
+];
+// "mixed" shapes: a random member each stamp (repeats weight the common ones)
+export const SHAPE_MIX = {
+  46: [35, 35, 35, 36, 36, 37, 38, 39, 40, 41, 42, 42, 43, 44, 45, 47, 48, 49, 50, 51, 53, 54],
+  61: [55, 56, 57, 58, 59, 60],
+  69: [62, 63, 64, 65, 66, 67, 68],
+  88: [76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87],
+  89: [70, 71, 72, 73, 74, 75, 66, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87],
+  100: [91, 92, 92, 92, 93, 93, 94, 94, 95, 90, 98, 99],
+  106: [101, 102, 102, 103, 103, 103, 104, 104, 105],
+  116: [112, 112, 113, 114, 115]
+};
