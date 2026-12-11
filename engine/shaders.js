@@ -528,3 +528,63 @@ void main() {
   }
   gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`;
+
+
+// Blend pass: the stroke (drawn on its own transparent layer) over the art layer with a blend mode.
+// Premultiplied W3C compositing: co = cs(1-ab) + cb(1-as) + as·ab·B(Cb, Cs), so over empty canvas a stroke paints as Normal.
+export const BLEND_FS = `
+precision highp float;
+uniform sampler2D u_base;   // the art layer before this stroke
+uniform sampler2D u_top;    // this stroke alone
+uniform vec2 u_res;
+uniform float u_mode;       // 1 multiply 2 overlay 3 soft light 4 hard light 5 darken 6 lighten 7 difference 8 exclusion
+                            // 9 color dodge 10 color burn 11 subtract 12 hue 13 saturation 14 color 15 luminosity 16 divide
+float lum(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }
+vec3 clipColor(vec3 c) {
+  float l = lum(c), n = min(min(c.r, c.g), c.b), x = max(max(c.r, c.g), c.b);
+  if (n < 0.0) c = l + (c - l) * l / max(l - n, 1e-5);
+  if (x > 1.0) c = l + (c - l) * (1.0 - l) / max(x - l, 1e-5);
+  return c;
+}
+vec3 setLum(vec3 c, float l) { return clipColor(c + (l - lum(c))); }
+float sat(vec3 c) { return max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b); }
+vec3 setSat(vec3 c, float s) {
+  float mx = max(max(c.r, c.g), c.b), mn = min(min(c.r, c.g), c.b);
+  return mx > mn ? (c - mn) * s / (mx - mn) : vec3(0.0);
+}
+float softL(float b, float s) {
+  if (s <= 0.5) return b - (1.0 - 2.0 * s) * b * (1.0 - b);
+  float d = b <= 0.25 ? ((16.0 * b - 12.0) * b + 4.0) * b : sqrt(b);
+  return b + (2.0 * s - 1.0) * (d - b);
+}
+float hardL(float b, float s) { return s <= 0.5 ? b * 2.0 * s : 1.0 - (1.0 - b) * (1.0 - (2.0 * s - 1.0)); }
+vec3 mix3(vec3 b, vec3 s) {
+  if (u_mode < 1.5) return b * s;
+  if (u_mode < 2.5) return vec3(hardL(s.r, b.r), hardL(s.g, b.g), hardL(s.b, b.b));   // overlay = hard light, swapped
+  if (u_mode < 3.5) return vec3(softL(b.r, s.r), softL(b.g, s.g), softL(b.b, s.b));
+  if (u_mode < 4.5) return vec3(hardL(b.r, s.r), hardL(b.g, s.g), hardL(b.b, s.b));
+  if (u_mode < 5.5) return min(b, s);
+  if (u_mode < 6.5) return max(b, s);
+  if (u_mode < 7.5) return abs(b - s);
+  if (u_mode < 8.5) return b + s - 2.0 * b * s;
+  if (u_mode < 9.5) return vec3(b.r <= 0.0 ? 0.0 : (s.r >= 1.0 ? 1.0 : min(1.0, b.r / (1.0 - s.r))),
+                                b.g <= 0.0 ? 0.0 : (s.g >= 1.0 ? 1.0 : min(1.0, b.g / (1.0 - s.g))),
+                                b.b <= 0.0 ? 0.0 : (s.b >= 1.0 ? 1.0 : min(1.0, b.b / (1.0 - s.b))));
+  if (u_mode < 10.5) return vec3(b.r >= 1.0 ? 1.0 : (s.r <= 0.0 ? 0.0 : 1.0 - min(1.0, (1.0 - b.r) / s.r)),
+                                 b.g >= 1.0 ? 1.0 : (s.g <= 0.0 ? 0.0 : 1.0 - min(1.0, (1.0 - b.g) / s.g)),
+                                 b.b >= 1.0 ? 1.0 : (s.b <= 0.0 ? 0.0 : 1.0 - min(1.0, (1.0 - b.b) / s.b)));
+  if (u_mode < 11.5) return max(b - s, 0.0);
+  if (u_mode < 12.5) return setLum(setSat(s, sat(b)), lum(b));
+  if (u_mode < 13.5) return setLum(setSat(b, sat(s)), lum(b));
+  if (u_mode < 14.5) return setLum(s, lum(b));
+  if (u_mode < 15.5) return setLum(b, lum(s));
+  return min(b / max(s, vec3(1e-3)), 1.0);
+}
+void main() {
+  vec2 uv = gl_FragCoord.xy / u_res;
+  vec4 cb = texture2D(u_base, uv), cs = texture2D(u_top, uv);
+  float ab = cb.a, as = cs.a;
+  vec3 B = ab > 0.0 ? cb.rgb / ab : vec3(0.0), S = as > 0.0 ? cs.rgb / as : vec3(0.0);
+  vec3 c = cs.rgb * (1.0 - ab) + cb.rgb * (1.0 - as) + as * ab * clamp(mix3(B, S), 0.0, 1.0);
+  gl_FragColor = vec4(c, as + ab - as * ab);
+}`;
