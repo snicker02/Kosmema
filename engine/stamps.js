@@ -189,8 +189,13 @@ export class StrokeGen {
         const sz = s.size / 100, L = sz * (s.streakLen || 8) * (0.12 + R() * R() * 0.9);
         segs.push([x, y, x, y - L, 1, 0.4 + R() * 2.2]);
       }
-      else if (path === 'streak' && this.hasDir) {   // long lines / ladder boxes along the stroke (+ angle), sometimes across; waits for a direction
-        const sz = s.size / 100, ang = this.dir + (s.angle * Math.PI) / 180;
+      else if (path === 'streak' && (this.hasDir || (s.streakDir && s.streakDir !== 'follow'))) {
+        // long lines / ladder boxes along the stroke (+ angle), at one fixed angle, or at random angles
+        // (Angle step snaps them, e.g. 45° scaffolding); sometimes a second one across
+        const sz = s.size / 100;
+        let ang = s.streakDir === 'fixed' ? (s.angle * Math.PI) / 180
+          : s.streakDir === 'random' ? R() * TAU + (s.angle * Math.PI) / 180 : this.dir + (s.angle * Math.PI) / 180;
+        if (s.angleStep > 0) { const st = (s.angleStep * Math.PI) / 180; ang = Math.round(ang / st) * st; }
         const one = (a0) => {
           const dx = Math.cos(a0), dy = Math.sin(a0), nx = -dy, ny = dx;
           const L = sz * (s.streakLen || 8) * (0.3 + R() * 0.7), off = (R() - 0.5) * L * 0.7;
@@ -206,11 +211,27 @@ export class StrokeGen {
               segs.push([a[0], a[1], b[0], b[1], 0.9]);
             }
           } else {
-            segs.push([cx - dx * L / 2, cy - dy * L / 2, cx + dx * L / 2, cy + dy * L / 2, 1, 0.5 + R()]);
+            const wj = s.streakWJit || 0;
+            segs.push([cx - dx * L / 2, cy - dy * L / 2, cx + dx * L / 2, cy + dy * L / 2, 1, wj > 0 ? Math.max(0.12, Math.pow(4, (R() * 2 - 1) * wj * 1.3)) : 0.5 + R()]);
           }
         };
         one(ang);
         if (R() < (s.streakCross || 0)) one(ang + Math.PI / 2);
+      }
+      else if (path === 'fan' && this.first) {   // radial arcs: an arc round the stroke's start, spanning Fan angle, plus its two edges
+        const cx = this.first[0], cy = this.first[1], rr = Math.hypot(x - cx, y - cy);
+        if (rr > 1e-4 && lw > 0) {
+          const ang = Math.atan2(y - cy, x - cx), half = ((s.fanAngle || 90) * Math.PI) / 360;
+          const n = Math.min(400, Math.max(2, Math.ceil((2 * half * rr) / 0.004)));
+          let px = cx + Math.cos(ang - half) * rr, py = cy + Math.sin(ang - half) * rr;
+          segs.push([cx, cy, px, py, 0.9]);
+          for (let i = 1; i <= n; i++) {
+            const t = ang - half + (2 * half * i) / n, qx = cx + Math.cos(t) * rr, qy = cy + Math.sin(t) * rr;
+            segs.push([px, py, qx, qy, 1]);
+            px = qx; py = qy;
+          }
+          segs.push([cx, cy, px, py, 0.9]);
+        }
       }
       else if (path === 'radar' && this.first) {   // rays from the stroke's start + arcs around it between stamps
         const cx = this.first[0], cy = this.first[1];
@@ -272,6 +293,15 @@ export class StrokeGen {
       this.sn++;
     }
     let shapes = noShape || sid < 0 ? [] : [[x, y, r, rot, sid]];
+    // Radial arcs with Fill: a solid sector from the stroke's start out to the stamp (Fan angle wide; 300° = pac-man)
+    if (path === 'fan') {
+      shapes = [];
+      if (s.fill && this.first && !noShape) {
+        const fx = this.first[0], fy = this.first[1], dl = Math.hypot(x - fx, y - fy);
+        const k = Math.min(1, Math.max(0, (((s.fanAngle || 90) / 360) - 0.08) / 0.85));
+        if (dl > 1e-4) shapes = [[fx, fy, dl, Math.atan2(y - fy, x - fx) + Math.PI / 2, 32, k]];
+      }
+    }
     // Rays + Wedge shape = light beams: each wedge's apex sits on the stroke's start and it reaches the stamp
     if (path === 'rays' && sid === 32 && this.first && !noShape) {
       const fx = this.first[0], fy = this.first[1], dl = Math.hypot(x - fx, y - fy);
@@ -387,7 +417,7 @@ export class StrokeGen {
           const col = this._color(base, j, c[0], c[1], rj);
           out.shapes.push({
             k: 0, x: c[0], y: c[1], r: rj, rot: rj0 + T.th, id: sid,
-            sides: sid === 20 ? this.rng() : s.sides, sp: s.sp, asp: s.aspect,
+            sides: sid === 20 ? this.rng() : s.sides, sp: sh[5] != null ? sh[5] : s.sp, asp: sh[5] != null ? 1 : s.aspect,
             wl: (s.outline / 1000) * wm, fa: s.fill ? s.fillA : 0, shade: s.shade,
             stripes: Math.max(1, Math.round(s.stripes || 1)), gap: s.stripeGap || 0, metal: s.metal || 0,
             col, a: base.a, flip: T.m, glow: this.glowR
@@ -442,7 +472,7 @@ export class StrokeGen {
 
 // the settings a stroke keeps (everything that shapes its stamps)
 export const STROKE_KEYS = [
-  'angleStep', 'drip', 'dripLen', 'glow', 'glowSize', 'streakLen', 'streakCross', 'streakMode', 'radarRays', 'rayW', 'radarSnap', 'shape', 'shape2', 'shape3', 'seqMode', 'lens', 'lensAmt', 'gridType', 'gridSpokes', 'path', 'spacing', 'count', 'nest', 'twist', 'stackY', 'aspect', 'sides', 'sp',
+  'angleStep', 'fanAngle', 'streakDir', 'streakWJit', 'drip', 'dripLen', 'glow', 'glowSize', 'streakLen', 'streakCross', 'streakMode', 'radarRays', 'rayW', 'radarSnap', 'shape', 'shape2', 'shape3', 'seqMode', 'lens', 'lensAmt', 'gridType', 'gridSpokes', 'path', 'spacing', 'count', 'nest', 'twist', 'stackY', 'aspect', 'sides', 'sp',
   'size', 'sizeJit', 'outline', 'stripes', 'stripeGap', 'lineW', 'fill', 'fillA', 'shade', 'metal',
   'angle', 'angleJit', 'randAngle', 'follow',
   'scatter', 'grid', 'gridSize', 'onePerCell', 'spdSize', 'spdWidth', 'spdAlpha', 'pressure', 'opacity',

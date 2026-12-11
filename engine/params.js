@@ -36,6 +36,7 @@ export function sections(app) {
           { value: 'rays', label: 'Rays from start' }, { value: 'echo', label: 'Echo (rays from last stroke end)' },
           { value: 'web', label: 'Web (connect nearby)' }, { value: 'radar', label: 'Radar (rays + arcs round the start)' },
           { value: 'streak', label: 'Long lines / ladders' },
+          { value: 'fan', label: 'Radial arcs (fan from the start)' },
           { value: 'fur', label: 'Fur' }, { value: 'poly', label: 'Polyline (tap points)' },
           { value: 'frieze', label: 'Frieze (straight band)' }, { value: 'speed', label: 'Speed lines' },
           { value: 'frame', label: 'Deco frame (drag a box)' }] },
@@ -44,8 +45,11 @@ export function sections(app) {
         { id: 'reach', label: 'Web reach', value: D.reach, min: 1, max: 50, step: 0.1, rnd: [4, 20], unit: '%' },
         { id: 'density', label: 'Web density', value: D.density, min: 0, max: 1, step: 0.01, rnd: [0.1, 0.5] },
         { id: 'streakMode', label: 'Long lines as', value: D.streakMode, options: [{ value: 'lines', label: 'Lines' }, { value: 'ladder', label: 'Ladder boxes' }, { value: 'rise', label: 'Rising needles' }], keys: 'streak blueprint ladder boxes skyline needles bars' },
+        { id: 'streakDir', label: 'Long lines go', value: D.streakDir, options: [{ value: 'follow', label: 'Along the stroke' }, { value: 'fixed', label: 'At the Angle' }, { value: 'random', label: 'Random angles' }], keys: 'scaffold barcode crossing direction' },
+        { id: 'streakWJit', label: 'Width variety', value: D.streakWJit, min: 0, max: 1, step: 0.01, rnd: [0, 0.9], keys: 'thick thin barcode' },
         { id: 'streakLen', label: 'Line length ×', value: D.streakLen, min: 1, max: 60, step: 0.1, rnd: [3, 20], keys: 'streak long' },
         { id: 'streakCross', label: 'Crosswise', value: D.streakCross, min: 0, max: 1, step: 0.01, rnd: [0, 0.6], keys: 'perpendicular cross' },
+        { id: 'fanAngle', label: 'Fan angle', value: D.fanAngle, min: 10, max: 340, step: 1, unit: '°', rnd: [40, 200], keys: 'radial arcs sector pac wifi wedge' },
         { id: 'radarRays', label: 'Radar rays', value: D.radarRays, min: 0, max: 1, step: 0.01, rnd: [0.1, 0.7], keys: 'spokes radial' },
         { id: 'rayW', label: 'Ray width ×', value: D.rayW, min: 0.2, max: 10, step: 0.01, rnd: [0.6, 5] },
         { id: 'radarSnap', label: 'Ring spacing', value: D.radarSnap, min: 0, max: 20, step: 0.1, rnd: [0, 8], rndZero: 0.4, unit: '%', keys: 'radar rings concentric' }
@@ -182,6 +186,8 @@ export function sections(app) {
     {
       id: 'canvas', title: 'Canvas', icon: 'layers', params: [
         { id: 'bg', label: 'Paper', value: '#15151a', keys: 'background' },
+        { id: 'bgMode', label: 'Paper style', value: 'solid', options: [{ value: 'solid', label: 'Solid' }, { value: 'vertical', label: 'Gradient ↓' }, { value: 'radial', label: 'Radial' }], keys: 'background gradient' },
+        { id: 'bg2', label: 'Paper 2', value: '#000000', keys: 'background gradient second colour' },
         { id: 'photoA', label: 'Photo while drawing', value: 0.6, min: 0, max: 1, step: 0.01, keys: 'trace opacity' },
         { id: 'grain', label: 'Grain', value: 0, min: 0, max: 1, step: 0.01, keys: 'noise film texture' },
         { id: 'mottle', label: 'Paper texture', value: 0, min: 0, max: 1, step: 0.01, keys: 'grunge aged worn mottled scratches' },

@@ -1,16 +1,16 @@
 // Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
 // A spiritual successor to Deco Sketch by Ben Guerrette. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { Renderer } from './engine/gl.js?v=1.9.0';
-import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=1.9.0';
-import { Photo, decodeImage } from './engine/photo.js?v=1.9.0';
-import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=1.9.0';
-import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=1.9.0';
-import { buildField, traceLines } from './engine/auto.js?v=1.9.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=1.9.0';
-import { hexRgb, rgbHex, hslRgb, clamp, mulberry32 } from './engine/util.js?v=1.9.0';
+import { Renderer } from './engine/gl.js?v=2.0.0';
+import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=2.0.0';
+import { Photo, decodeImage } from './engine/photo.js?v=2.0.0';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=2.0.0';
+import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=2.0.0';
+import { buildField, traceLines } from './engine/auto.js?v=2.0.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=2.0.0';
+import { hexRgb, rgbHex, hslRgb, clamp, mulberry32 } from './engine/util.js?v=2.0.0';
 
-const APP = 'Kosmema', VERSION = '1.9.0';
+const APP = 'Kosmema', VERSION = '2.0.0';
 const $ = (id) => document.getElementById(id);
 const gridOv = $('gridov');
 const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
@@ -154,7 +154,8 @@ function compositeOpts(forExport) {
     photoA: photo ? (forExport ? kit.get('photoExp') : kit.get('photoA')) : 0,
     pm: photo ? photo.pm : [1, 1, 0, 0],
     paste: [0.16, 0.16, 0.175],
-    grain: kit.get('grain'), mottle: kit.get('mottle')
+    grain: kit.get('grain'), mottle: kit.get('mottle'),
+    bg2: hexRgb(kit.get('bg2')), bgMode: { solid: 0, vertical: 1, radial: 2 }[kit.get('bgMode')] || 0
   };
 }
 
@@ -1290,7 +1291,7 @@ kit = SnickerKit.create({
     if (id === 'palette') { const pal = PALETTES.find((x) => x[0] === v); if (pal) { pal[1].forEach((c, i) => kit.set('s' + (i + 1), c)); if (kit.get('cmode') === 'solid' || kit.get('cmode') === 'photo') kit.set('cmode', 'swatch'); } }
     else if (/^s[1-5]$/.test(id) && !loading && kit.get('palette') !== 'custom') { const pal = PALETTES.find((x) => x[0] === kit.get('palette')); if (pal && pal[1][+id[1] - 1] !== v) kit.set('palette', 'custom'); }
     if (id === 'canvasShape' || id === 'canvasRes') { if (!loading) rebuildCanvas(); }
-    else if (id === 'bg' || id === 'photoA' || id === 'grain' || id === 'mottle') requestDraw();
+    else if (id === 'bg' || id === 'bg2' || id === 'bgMode' || id === 'photoA' || id === 'grain' || id === 'mottle') requestDraw();
     else if (id === 'size' || id === 'shape') updateCursor();
     else if (id === 'path') { if (v !== 'poly') endPoly(); syncPolyButtons(); }
     else if (id === 'sym' || id === 'symN' || id === 'symCx' || id === 'symCy' || id === 'symGuide') updateGuides();
