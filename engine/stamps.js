@@ -8,6 +8,7 @@ import { mulberry32, hexRgb, rgbHsl, hslRgb, clamp, SHAPE_ID } from './util.js';
 
 const TAU = Math.PI * 2;
 const MAX_PER_SEGMENT = 4000;
+const SCHEM_MIX = [35, 35, 35, 36, 36, 37, 38, 39, 40, 41, 42, 42, 43, 44, 45];   // Schematic (mixed): resistors, capacitors and chips most often
 
 function symmetry(s, ax, ay) {
   const cx = s.symCx * ax, cy = s.symCy * ay;
@@ -174,8 +175,13 @@ export class StrokeGen {
       if (!g) return;          // that cell already has a stamp from this stroke
       x = g[0]; y = g[1]; rot += g[2]; if (g[3]) r += g[3];
     }
+    if (this.path === 'circuit') {   // parts lie along the wire, turned in 90° steps
+      const q = Math.PI / 2;
+      rot = Math.round((this.dir + (s.angle * Math.PI) / 180) / q) * q;
+    }
     const base = this._base(r, dist, s.opacity * Math.min(1, sm(s.spdAlpha)));
     const wm = sm(s.spdWidth);
+    let dots = null;
     const lw = (Math.max(0, s.lineW) / 1000) * wm;
 
     // connecting lines, in base space
@@ -218,6 +224,26 @@ export class StrokeGen {
         };
         one(ang);
         if (R() < (s.streakCross || 0)) one(ang + Math.PI / 2);
+      }
+      else if (path === 'circuit') {   // wires from the last part's out lead to this part's in lead (+ branches)
+        const asp = s.aspect || 1, ex = Math.cos(rot) * r * asp, ey = Math.sin(rot) * r * asp;
+        const inL = [x - ex, y - ey], outL = [x + ex, y + ey], horiz = Math.abs(ex) >= Math.abs(ey);
+        const pcb = s.circuitStyle === 'pcb';
+        if (!this.cNodes) this.cNodes = [];
+        dots = [];
+        if (this.cOut) this._route(this.cOut, inL, this.cHoriz, pcb, segs);
+        if (s.circuitBranch > 0 && R() < s.circuitBranch) {   // tie this part to a nearby earlier node (a wire or a lead)
+          const lim = this.cNodes.length - 3;
+          let best = null, bd = Infinity;
+          for (let k = Math.max(0, lim - 300); k < lim; k++) {
+            const q = this.cNodes[k], dd = (q[0] - outL[0]) ** 2 + (q[1] - outL[1]) ** 2;
+            if (dd < bd && dd > r * r) { bd = dd; best = q; }
+          }
+          if (best && bd < (r * 14) ** 2) { this._route(outL, best, horiz, pcb, segs); dots.push(best, outL); }
+        }
+        this.cNodes.push(inL, outL);
+        this.cOut = outL; this.cHoriz = horiz;
+        if (pcb) dots.push(inL, outL);
       }
       else if (path === 'fan' && this.first) {   // radial arcs: an arc round the stroke's start, spanning Fan angle, plus its two edges
         // (Fan edge 'straight': a straight base instead of the arc, so the stroke leaves nested triangles)
@@ -282,7 +308,12 @@ export class StrokeGen {
       sid = s.seqMode === 'random' ? this.seq[Math.floor(R() * this.seq.length)] : this.seq[this.sn % this.seq.length];
       this.sn++;
     }
+    if (sid === 46) sid = SCHEM_MIX[Math.floor(R() * SCHEM_MIX.length)];   // Schematic: a random part each stamp
     let shapes = noShape || sid < 0 ? [] : [[x, y, r, rot, sid]];
+    if (dots && dots.length) {   // junction dots (schematic) or pads (PCB) where wires meet
+      const dr = Math.max(lw * 2.2, r * 0.07);
+      for (const q of dots) shapes.push([q[0], q[1], dr, 0, 0]);
+    }
     // Radial arcs with Fill: a solid sector from the stroke's start out to the stamp (Fan angle wide; 300° = pac-man)
     if (path === 'fan') {
       shapes = [];
@@ -298,6 +329,20 @@ export class StrokeGen {
       shapes = dl > 1e-4 ? [[fx, fy, dl, Math.atan2(y - fy, x - fx) + Math.PI / 2, 32]] : [];
     }
     this._emit(segs, shapes, base, lw, wm, out, 0);
+  }
+
+  // a wire from a to b: an L (schematic, along the last part's direction first) or straight + 45° (PCB traces)
+  _route(a, b, horizFirst, pcb, segs) {
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) return;
+    let c;
+    if (pcb) {
+      const ax = Math.abs(dx), ay = Math.abs(dy);
+      c = ax >= ay ? [a[0] + Math.sign(dx) * (ax - ay), a[1]] : [a[0], a[1] + Math.sign(dy) * (ay - ax)];
+    } else c = horizFirst ? [b[0], a[1]] : [a[0], b[1]];
+    if (Math.hypot(c[0] - a[0], c[1] - a[1]) > 1e-6) segs.push([a[0], a[1], c[0], c[1], 1]);
+    if (Math.hypot(b[0] - c[0], b[1] - c[1]) > 1e-6) segs.push([c[0], c[1], b[0], b[1], 1]);
+    if (this.cNodes) this.cNodes.push(c);
   }
 
   // one radial-arcs step from (cx, cy) out to (x, y): the two edges plus an arc ('arc') or a straight base ('straight')
@@ -515,7 +560,7 @@ export class StrokeGen {
 
 // the settings a stroke keeps (everything that shapes its stamps)
 export const STROKE_KEYS = [
-  'angleStep', 'fanAngle', 'fanEdge', 'gridBig', 'streakDir', 'streakWJit', 'drip', 'dripLen', 'glow', 'glowSize', 'streakLen', 'streakCross', 'streakMode', 'radarRays', 'rayW', 'radarSnap', 'shape', 'shape2', 'shape3', 'seqMode', 'lens', 'lensAmt', 'gridType', 'gridSpokes', 'path', 'spacing', 'count', 'nest', 'twist', 'stackY', 'aspect', 'sides', 'sp',
+  'angleStep', 'fanAngle', 'fanEdge', 'gridBig', 'circuitStyle', 'circuitBranch', 'streakDir', 'streakWJit', 'drip', 'dripLen', 'glow', 'glowSize', 'streakLen', 'streakCross', 'streakMode', 'radarRays', 'rayW', 'radarSnap', 'shape', 'shape2', 'shape3', 'seqMode', 'lens', 'lensAmt', 'gridType', 'gridSpokes', 'path', 'spacing', 'count', 'nest', 'twist', 'stackY', 'aspect', 'sides', 'sp',
   'size', 'sizeJit', 'outline', 'stripes', 'stripeGap', 'lineW', 'fill', 'fillA', 'shade', 'metal',
   'angle', 'angleJit', 'randAngle', 'follow',
   'scatter', 'grid', 'gridSize', 'onePerCell', 'spdSize', 'spdWidth', 'spdAlpha', 'pressure', 'opacity',

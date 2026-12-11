@@ -1,16 +1,16 @@
 // Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
 // A spiritual successor to Deco Sketch by Ben Guerrette. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { Renderer } from './engine/gl.js?v=2.6.0';
-import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=2.6.0';
-import { Photo, decodeImage } from './engine/photo.js?v=2.6.0';
-import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=2.6.0';
-import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=2.6.0';
-import { buildField, traceLines } from './engine/auto.js?v=2.6.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=2.6.0';
-import { hexRgb, rgbHex, hslRgb, clamp, mulberry32 } from './engine/util.js?v=2.6.0';
+import { Renderer } from './engine/gl.js?v=2.7.0';
+import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=2.7.0';
+import { Photo, decodeImage } from './engine/photo.js?v=2.7.0';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=2.7.0';
+import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=2.7.0';
+import { buildField, traceLines } from './engine/auto.js?v=2.7.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=2.7.0';
+import { hexRgb, rgbHex, hslRgb, clamp, mulberry32 } from './engine/util.js?v=2.7.0';
 
-const APP = 'Kosmema', VERSION = '2.6.0';
+const APP = 'Kosmema', VERSION = '2.7.0';
 const $ = (id) => document.getElementById(id);
 const gridOv = $('gridov');
 const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
@@ -1360,8 +1360,8 @@ installResets(SECTION_DEFS);
 
 // Settings that only matter in some cases are hidden until they do: Path settings by path, swatches by color mode,
 // copy settings once there are copies, and so on. Starred copies on the view stay as they are.
-var LINE_PATHS = ['chain', 'poly', 'rays', 'echo', 'web', 'radar', 'streak', 'fan', 'fur', 'speed', 'frame'];
-var SIDES_SHAPES = ['poly', 'star', 'flower', 'gear', 'asterisk', 'blob', 'sunburst', 'fan', 'ziggurat', 'portal', 'chevrons', 'fountain', 'column', 'lattice'];
+var LINE_PATHS = ['chain', 'poly', 'rays', 'echo', 'web', 'radar', 'streak', 'fan', 'fur', 'speed', 'frame', 'circuit'];
+var SIDES_SHAPES = ['poly', 'star', 'flower', 'gear', 'asterisk', 'blob', 'sunburst', 'fan', 'ziggurat', 'portal', 'chevrons', 'fountain', 'column', 'lattice', 'chip', 'schematic'];
 var PLAIN_SHAPES = ['circle', 'square', 'poly', 'heart', 'dome', 'none'];   // no Shape detail
 function shapesInUse(v) {
   const a = [v.shape];
@@ -1393,6 +1393,8 @@ var FIELD_RULES = {
   radarRays: (v) => v.path === 'radar',
   rayW: (v) => v.path === 'radar',
   radarSnap: (v) => v.path === 'radar',
+  circuitStyle: (v) => v.path === 'circuit',
+  circuitBranch: (v) => v.path === 'circuit',
   // Size & angle
   shade: (v) => v.outline > 0,
   stripeGap: (v) => v.stripes > 1 || v.path === 'speed' || v.path === 'frame',

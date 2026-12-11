@@ -39,7 +39,7 @@ export function sections(app) {
           { value: 'fan', label: 'Radial arcs (fan from the start)' },
           { value: 'fur', label: 'Fur' }, { value: 'poly', label: 'Polyline (tap points)' },
           { value: 'frieze', label: 'Frieze (straight band)' }, { value: 'speed', label: 'Speed lines' },
-          { value: 'frame', label: 'Deco frame (drag a box)' }] },
+          { value: 'frame', label: 'Deco frame (drag a box)' }, { value: 'circuit', label: 'Circuit (wire the parts together)' }] },
         { id: 'spacing', label: 'Spacing', value: D.spacing, min: 5, max: 500, log: true, step: 1, rnd: [40, 240], unit: '%' },
         { id: 'lineW', label: 'Line width', value: D.lineW, min: 0, max: 30, step: 0.1, rnd: [0.6, 4], keys: 'connect chain web' },
         { id: 'reach', label: 'Web reach', value: D.reach, min: 1, max: 50, step: 0.1, rnd: [4, 20], unit: '%' },
@@ -53,6 +53,8 @@ export function sections(app) {
         { id: 'fanEdge', label: 'Fan edge', value: D.fanEdge, options: [{ value: 'arc', label: 'Arcs' }, { value: 'straight', label: 'Straight' }, { value: 'tri', label: 'Arcs in a triangle' }], keys: 'radial arcs triangle straight base' },
         { id: 'radarRays', label: 'Radar rays', value: D.radarRays, min: 0, max: 1, step: 0.01, rnd: [0.1, 0.7], keys: 'spokes radial' },
         { id: 'rayW', label: 'Ray width ×', value: D.rayW, min: 0.2, max: 10, step: 0.01, rnd: [0.6, 5] },
+        { id: 'circuitStyle', label: 'Wires', value: D.circuitStyle, options: [{ value: 'wire', label: 'Schematic (right angles)' }, { value: 'pcb', label: 'PCB traces (45°)' }], keys: 'circuit board schematic pcb trace electronics' },
+        { id: 'circuitBranch', label: 'Branches', value: D.circuitBranch, min: 0, max: 1, step: 0.01, rnd: [0, 0.6], keys: 'circuit board junction connect' },
         { id: 'radarSnap', label: 'Ring spacing', value: D.radarSnap, min: 0, max: 20, step: 0.1, rnd: [0, 8], rndZero: 0.4, unit: '%', keys: 'radar rings concentric' }
       ]
     },

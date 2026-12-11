@@ -56,6 +56,9 @@ export const SHAPES = [
   ['portal', 'Deco stepped arch', 24], ['chevrons', 'Deco chevron stack', 25], ['fountain', 'Deco fountain', 26],
   ['bolt', 'Deco lightning bolt', 27], ['column', 'Deco fluted column', 28], ['lattice', 'Deco lattice', 29],
   ['keystone', 'Deco keystone', 31], ['wedge', 'Wedge (pie slice)', 32], ['cube', 'Cube (isometric lines)', 33], ['cubeFaces', 'Cube (shaded faces)', 34],
+  ['resistor', 'Resistor', 35], ['capacitor', 'Capacitor', 36], ['inductor', 'Inductor (coil)', 37], ['diode', 'Diode', 38],
+  ['led', 'LED', 39], ['ground', 'Ground', 40], ['transistor', 'Transistor', 41], ['chip', 'IC chip', 42],
+  ['opamp', 'Op-amp', 43], ['battery', 'Battery', 44], ['switch', 'Switch', 45], ['schematic', 'Schematic (mixed parts)', 46],
   ['none', 'None (lines only)', -1]
 ];
 export const SHAPE_ID = Object.fromEntries(SHAPES.map((s) => [s[0], s[2]]));
