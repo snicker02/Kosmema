@@ -1,16 +1,16 @@
 // Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
 // A spiritual successor to Deco Sketch by Ben Guerrette. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { Renderer } from './engine/gl.js?v=2.3.0';
-import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=2.3.0';
-import { Photo, decodeImage } from './engine/photo.js?v=2.3.0';
-import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=2.3.0';
-import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=2.3.0';
-import { buildField, traceLines } from './engine/auto.js?v=2.3.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=2.3.0';
-import { hexRgb, rgbHex, hslRgb, clamp, mulberry32 } from './engine/util.js?v=2.3.0';
+import { Renderer } from './engine/gl.js?v=2.4.0';
+import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=2.4.0';
+import { Photo, decodeImage } from './engine/photo.js?v=2.4.0';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=2.4.0';
+import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=2.4.0';
+import { buildField, traceLines } from './engine/auto.js?v=2.4.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=2.4.0';
+import { hexRgb, rgbHex, hslRgb, clamp, mulberry32 } from './engine/util.js?v=2.4.0';
 
-const APP = 'Kosmema', VERSION = '2.3.0';
+const APP = 'Kosmema', VERSION = '2.4.0';
 const $ = (id) => document.getElementById(id);
 const gridOv = $('gridov');
 const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
@@ -1303,6 +1303,7 @@ kit = SnickerKit.create({
     else if (id === 'bg' || id === 'bg2' || id === 'bgMode' || id === 'photoA' || id === 'grain' || id === 'mottle') requestDraw();
     else if (id === 'size' || id === 'shape') updateCursor();
     else if (id === 'path') { if (v !== 'poly') endPoly(); syncPolyButtons(); }
+    if (id === 'path' || id === 'streakMode') syncPathFields();
     else if (id === 'sym' || id === 'symN' || id === 'symCx' || id === 'symCy' || id === 'symGuide') updateGuides();
     if (id === 'grid' || id === 'gridType' || id === 'gridSize' || id === 'gridSpokes' || id === 'gridShow' || id === 'symCx' || id === 'symCy') drawGridOverlay();
     if (id === 'grid' || id === 'guide') syncTopToggles();
@@ -1312,6 +1313,37 @@ kit = SnickerKit.create({
 });
 
 installDice(SECTION_DEFS);
+
+// Path settings: show only the ones the chosen path uses (starred copies on the view stay as they are)
+var LINE_PATHS = ['chain', 'poly', 'rays', 'echo', 'web', 'radar', 'streak', 'fan', 'fur', 'speed', 'frame'];
+var PATH_FIELDS = {
+  spacing: (p) => p !== 'frame',
+  lineW: (p) => LINE_PATHS.includes(p),
+  reach: (p) => p === 'web' || p === 'fur',
+  density: (p) => p === 'web' || p === 'fur',
+  streakMode: (p) => p === 'streak',
+  streakLen: (p) => p === 'streak',
+  streakDir: (p, m) => p === 'streak' && m !== 'rise',
+  streakWJit: (p, m) => p === 'streak' && m !== 'rise',
+  streakCross: (p, m) => p === 'streak' && m !== 'rise',
+  fanAngle: (p) => p === 'fan',
+  fanEdge: (p) => p === 'fan',
+  radarRays: (p) => p === 'radar',
+  rayW: (p) => p === 'radar',
+  radarSnap: (p) => p === 'radar'
+};
+var pathShown = '';
+function syncPathFields() {
+  if (!PATH_FIELDS || !kit) return;   // before setup finishes
+  const p = kit.get('path'), m = kit.get('streakMode'), key = p + '|' + m;
+  if (key === pathShown) return;
+  pathShown = key;
+  for (const id in PATH_FIELDS) {
+    const hide = !PATH_FIELDS[id](p, m);
+    document.querySelectorAll('.sk-pal-body [data-id="' + id + '"], .sk-sec [data-id="' + id + '"]').forEach((c) => { c.hidden = hide; });
+  }
+}
+syncPathFields();
 
 for (const [id, label, tip, icon] of TOOL_DEFS) {
   const b = document.createElement('button');

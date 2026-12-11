@@ -69,6 +69,7 @@ The app uses WebGL1 and has no dependencies. Desktop and phone layouts come from
 
 ## Changelog
 
+- **2.4.0**: Shape → Path shows only the settings the chosen path uses (for example Fan angle and Fan edge only for Radial arcs, Web reach and density only for Web and Fur).
 - **2.3.0**: from a photo of the original app: Hex trail, Double hex trail and Hex glass brushes (flat-top hexagons at a fixed angle, stamped close together so their edges line up into cube shapes; Hex glass is the see-through filled version that builds facets where passes overlap). Hex glass no longer uses a grid.
 - **2.2.0**: from the second and third videos: Square grids get Big blocks (some stamps fill a 2×2-cell block) with brushes Pixel blocks and Block rings. New Cube rings brush (thick cube outlines, try it over Iso cubes). New grid type Hex (flat top) and the Hex glass brush: see-through hexes a little bigger than their cells, so passes overlap into facets.
 - **2.1.0**: from a video of the original app: Radial arcs get a Fan edge setting: Arcs, Straight (nested triangles), or Arcs in a triangle (the arcs are kept and a triangle outline follows the pen, kept on release); brushes Triangle arcs and Nested triangles.
