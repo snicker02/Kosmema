@@ -48,6 +48,7 @@ export class StrokeGen {
     this.centers = [];
     this.first = null;
     this.vi = 0;
+    this.prevAng = null;
     this.fz = null;
     this.origin = stroke.origin ? [stroke.origin[0] * env.ax, stroke.origin[1] * env.ay] : null;
     this.cells = new Set();
@@ -181,6 +182,37 @@ export class StrokeGen {
       if (path === 'chain' && last) segs.push([last[0], last[1], x, y, 1]);
       else if (path === 'rays' && this.first) segs.push([this.first[0], this.first[1], x, y, 1]);
       else if (path === 'echo') { const o = this.origin || this.first; if (o) segs.push([o[0], o[1], x, y, 1]); }
+      else if (path === 'radar' && this.first) {   // rays from the stroke's start + arcs around it between stamps
+        const cx = this.first[0], cy = this.first[1];
+        let rr = Math.hypot(x - cx, y - cy);
+        const ang = Math.atan2(y - cy, x - cx);
+        if (rr > 1e-5) {
+          if (s.radarSnap > 0) {   // rings at a fixed spacing
+            const st = s.radarSnap / 100;
+            rr = Math.max(st, Math.round(rr / st) * st);
+            x = cx + Math.cos(ang) * rr; y = cy + Math.sin(ang) * rr;
+          }
+          // each ray also closes an arc swept from the previous ray's angle at the current radius,
+          // so fewer rays give longer arcs (unwrapped angle: arcs can sweep past a full turn's worth of drag)
+          if (this.prevAng == null) { this.prevAng = ang; this.sweep = ang; }
+          let da = ang - this.prevAng;
+          if (da > Math.PI) da -= Math.PI * 2; else if (da < -Math.PI) da += Math.PI * 2;
+          this.sweepNow = (this.sweepNow == null ? ang : this.sweepNow) + da;
+          this.prevAng = ang;
+          if (R() < s.radarRays) {
+            segs.push([cx, cy, x, y, 1, (s.rayW || 1) * (0.45 + R() * 1.1)]);
+            const a0 = this.sweep, span = Math.max(-Math.PI * 2, Math.min(Math.PI * 2, this.sweepNow - a0));
+            const n = Math.min(500, Math.ceil((Math.abs(span) * rr) / 0.004));
+            let px = cx + Math.cos(a0) * rr, py = cy + Math.sin(a0) * rr;
+            for (let i = 1; i <= n; i++) {
+              const t = a0 + (span * i) / n, qx = cx + Math.cos(t) * rr, qy = cy + Math.sin(t) * rr;
+              segs.push([px, py, qx, qy, 1]);
+              px = qx; py = qy;
+            }
+            this.sweep = this.sweepNow;
+          }
+        }
+      }
       else if (path === 'speed' && last) {   // Streamline Moderne speed lines: parallel strands
         const dx = x - last[0], dy = y - last[1], L = Math.hypot(dx, dy) || 1;
         const nx = -dy / L, ny = dx / L, m = Math.max(1, Math.round(s.stripes || 1));
@@ -305,7 +337,7 @@ export class StrokeGen {
       for (const g of segs) {
         const a = tp(g[0], g[1]), b = tp(g[2], g[3]);
         const col = this._color(base, 0, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0);
-        out.segs.push({ k: 1, x: a[0], y: a[1], x2: b[0], y2: b[1], w: lw, col, a: base.a * g[4] });
+        out.segs.push({ k: 1, x: a[0], y: a[1], x2: b[0], y2: b[1], w: lw * (g[5] || 1), col, a: base.a * g[4] });
       }
       for (const sh of shapes) {
         const x = sh[0], y = sh[1], r = sh[2], rot = sh[3], sid = sh[4] != null ? sh[4] : this.shapeId;
@@ -375,7 +407,7 @@ export class StrokeGen {
 
 // the settings a stroke keeps (everything that shapes its stamps)
 export const STROKE_KEYS = [
-  'drip', 'dripLen', 'shape', 'shape2', 'shape3', 'seqMode', 'lens', 'lensAmt', 'gridType', 'gridSpokes', 'path', 'spacing', 'count', 'nest', 'twist', 'stackY', 'aspect', 'sides', 'sp',
+  'drip', 'dripLen', 'radarRays', 'rayW', 'radarSnap', 'shape', 'shape2', 'shape3', 'seqMode', 'lens', 'lensAmt', 'gridType', 'gridSpokes', 'path', 'spacing', 'count', 'nest', 'twist', 'stackY', 'aspect', 'sides', 'sp',
   'size', 'sizeJit', 'outline', 'stripes', 'stripeGap', 'lineW', 'fill', 'fillA', 'shade', 'metal',
   'angle', 'angleJit', 'randAngle', 'follow',
   'scatter', 'grid', 'gridSize', 'onePerCell', 'spdSize', 'spdWidth', 'spdAlpha', 'pressure', 'opacity',

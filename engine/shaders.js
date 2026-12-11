@@ -225,7 +225,7 @@ float sdLattice(vec2 p, float n, float k) {
 // id: 0 circle 1 square 2 rounded 3 polygon 4 star 5 sparkle 6 diamond 7 cross 8 heart 9 dome 10 arc 11 moon
 //     12 leaf 13 flower 14 gear 15 spiral 16 dash 17 chevron 18 asterisk 19 drop 20 blob
 //     Art Deco: 21 sunburst 22 fan 23 ziggurat 24 stepped arch 25 chevron stack 26 fountain 27 bolt 28 column
-//     29 lattice 31 keystone; 30 segment
+//     29 lattice 31 keystone 32 wedge; 30 segment
 float shapeSD(float id, vec2 p, float k, float n) {
   if (id < 0.5) return length(p) - 1.0;
   if (id < 1.5) return sdBox(p, vec2(0.8));
@@ -291,6 +291,14 @@ float shapeSD(float id, vec2 p, float k, float n) {
   if (id < 27.5) return sdBolt(p, k);
   if (id < 28.5) return sdColumn(p, n, k);
   if (id < 29.5) return sdLattice(p, n, k);
+  if (id > 31.5) {   // wedge / pie slice, apex at the centre, opening upward; detail = how wide
+    float ap = PI * (0.08 + 0.85 * k);
+    vec2 c = vec2(sin(ap), cos(ap));
+    vec2 q = vec2(abs(p.x), -p.y);
+    float l = length(q) - 1.0;
+    float m = length(q - c * clamp(dot(q, c), 0.0, 1.0));
+    return max(l, m * sign(c.y * q.x - c.x * q.y));
+  }
   if (id > 30.5) return sdTrapezoid(vec2(p.x, -p.y), 0.42, 0.42 + 0.2 + 0.25 * k, 0.9);
   // segment (capsule) along x: half-length k in shape units, radius 1
   vec2 q = vec2(max(abs(p.x) - k, 0.0), p.y);

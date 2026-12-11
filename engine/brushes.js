@@ -8,6 +8,7 @@ export const BRUSH_DEFAULTS = {
   angle: 0, angleJit: 0, randAngle: false, follow: false, scatter: 0,
   grid: false, gridSize: 4, gridType: 'square', gridSpokes: 12, onePerCell: true,
   shape2: 'off', shape3: 'off', seqMode: 'order', lens: 'off', lensAmt: 0.5, drip: 0, dripLen: 2,
+  radarRays: 0.35, rayW: 3, radarSnap: 0,
   spdSize: 0, spdWidth: 0, spdAlpha: 0, opacity: 1, reach: 10, density: 0.3, blend: 'normal'
 };
 
@@ -48,6 +49,9 @@ b('Retro', 'Long bars', { ...RT, shape: 'square', aspect: 5, follow: true, fillA
 b('Retro', 'Thin rails', { shape: 'none', path: 'speed', lineW: 2.2, stripes: 3, stripeGap: 2.5, opacity: 0.8, spacing: 20, size: 6 });
 b('Retro', 'Rings', { fill: false, outline: 9, size: 16, sizeJit: 0.3, spacing: 300 });
 b('Retro', 'Bead rods', { ...RT, shape: 'circle', path: 'chain', lineW: 3, size: 5, spacing: 600 });
+b('Retro', 'Radar web', { shape: 'none', path: 'radar', lineW: 2.2, radarRays: 0.45, rayW: 3.5, radarSnap: 6, opacity: 0.9, spacing: 50, size: 6 });
+b('Retro', 'Wedges', { ...RT, shape: 'wedge', sp: 0.15, fillA: 0.75, outline: 0, randAngle: true, sizeJit: 0.4, spacing: 200, size: 14 });
+b('Retro', 'Diamond frames', { shape: 'square', angle: 45, outline: 5, fill: false, count: 2, nest: 0.62, sizeJit: 0.5, scatter: 1, opacity: 0.85, spacing: 120, size: 5 });
 b('Retro', 'Drip shards', { ...RT, shape: 'poly', sides: 3, fillA: 0.85, angle: 30, size: 18, sizeJit: 0.4, spacing: 220, drip: 0.7, dripLen: 3 });
 b('Retro', 'Drippy dots', { ...RT, size: 5, sizeJit: 0.5, scatter: 0.6, spacing: 160, drip: 0.6, dripLen: 4 });
 
@@ -139,6 +143,10 @@ b('Lines', 'Echo dots', { ...F, size: 1.5, path: 'echo', lineW: 0.8, spacing: 12
 b('Lines', 'Radiating', { ...F, size: 2, path: 'rays', lineW: 1.2, spacing: 60 });
 b('Lines', 'Radial arcs', { ...F, shape: 'arc', sp: 0.6, follow: true, angle: 90, path: 'chain', lineW: 1, spacing: 120, size: 7 });
 b('Lines', 'Dot dash', { ...F, shape: 'dash', shape2: 'circle', shape3: 'none', sp: 0.25, follow: true, spacing: 130, size: 4 });
+b('Lines', 'Radar', { shape: 'none', path: 'radar', lineW: 1.6, radarRays: 0.35, rayW: 3, spacing: 45, size: 5 });
+b('Lines', 'Radar rings', { shape: 'none', path: 'radar', lineW: 1.4, radarRays: 0.25, rayW: 2.5, radarSnap: 5, spacing: 45, size: 5 });
+b('Lines', 'Spider web', { shape: 'none', path: 'radar', lineW: 0.7, radarRays: 0.6, rayW: 1, radarSnap: 3, spacing: 30, size: 4 });
+b('Lines', 'Sector fan', { shape: 'wedge', sp: 0.12, fill: false, outline: 1.2, stripes: 3, stripeGap: 3, path: 'radar', lineW: 1.2, radarRays: 0.5, rayW: 1, radarSnap: 4, follow: true, angle: 90, spacing: 160, size: 10 });
 b('Lines', 'Arcs', { ...F, shape: 'arc', sp: 0.5, follow: true, spacing: 80 });
 
 // Webs
