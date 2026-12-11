@@ -370,6 +370,14 @@ uniform vec4 u_pm;       // photo uv = uv * pm.xy + pm.zw
 uniform float u_hasPhoto;
 uniform vec3 u_paste;
 uniform float u_artOn;
+uniform float u_grain;    // fine film grain
+uniform float u_mottle;   // soft blotchy paper texture
+float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 void main() {
   vec2 s = vec2(gl_FragCoord.x, u_ch + u_yflip * gl_FragCoord.y);
   vec2 a = (s - u_off.xy) / u_off.z;
@@ -391,5 +399,12 @@ void main() {
     } else t = texture2D(u_art, uv);
     c = c * (1.0 - t.a) + t.rgb;
   }
-  gl_FragColor = vec4(min(c, 1.0), 1.0);
+  if (u_grain > 0.0 || u_mottle > 0.0) {   // texture tied to the canvas (uv), so every export size looks alike
+    vec2 q = uv * vec2(u_res.x / min(u_res.x, u_res.y), u_res.y / min(u_res.x, u_res.y));
+    float m = vnoise(q * 6.0) * 0.55 + vnoise(q * 17.0) * 0.3 + vnoise(q * 53.0) * 0.15;
+    float sc = smoothstep(0.82, 0.98, vnoise(vec2(q.x * 3.0, q.y * 140.0))) * 0.5;   // faint scratches
+    c *= 1.0 - u_mottle * (0.32 * (1.0 - m) + 0.18 * sc);
+    c += (h21(q * 1400.0) - 0.5) * u_grain * 0.22;
+  }
+  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`;

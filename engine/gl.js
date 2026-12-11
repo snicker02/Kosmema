@@ -223,6 +223,8 @@ export class Renderer {
     gl.uniform1f(P.u.u_hasPhoto, this.hasPhoto ? 1 : 0);
     gl.uniform3fv(P.u.u_paste, o.paste || [0.1, 0.1, 0.11]);
     gl.uniform1f(P.u.u_artOn, o.artOn === false ? 0 : 1);
+    gl.uniform1f(P.u.u_grain, o.grain || 0);
+    gl.uniform1f(P.u.u_mottle, o.mottle || 0);
     const loc = gl.getAttribLocation(P.p, 'a_pos');
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     gl.enableVertexAttribArray(loc);
@@ -240,6 +242,17 @@ export class Renderer {
     gl.viewport(0, 0, cw, ch);
     this._blend('normal');
     this._drawStampList(stamps, S, [2 * z / cw, -2 * z / ch, 2 * view.ox / cw - 1, 1 - 2 * view.oy / ch], z, lens, [this.art.w, this.art.h]);
+    gl.disable(gl.BLEND);
+  }
+
+  // stamps over a composited target whose pixels map to the art by scale k (recording frames)
+  overlayTo(target, stamps, S, k, lens) {
+    if (!stamps || !stamps.length) return;
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.fb);
+    gl.viewport(0, 0, target.w, target.h);
+    this._blend('normal');
+    this._drawStampList(stamps, S, [2 * k / target.w, 2 * k / target.h, -1, -1], k, lens, [this.art.w, this.art.h]);
     gl.disable(gl.BLEND);
   }
 

@@ -1,16 +1,16 @@
 // Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
 // A spiritual successor to Deco Sketch by Ben Guerrette. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { Renderer } from './engine/gl.js?v=1.5.0';
-import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=1.5.0';
-import { Photo, decodeImage } from './engine/photo.js?v=1.5.0';
-import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=1.5.0';
-import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=1.5.0';
-import { buildField, traceLines } from './engine/auto.js?v=1.5.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=1.5.0';
-import { hexRgb, rgbHex, hslRgb, clamp, mulberry32 } from './engine/util.js?v=1.5.0';
+import { Renderer } from './engine/gl.js?v=1.6.0';
+import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=1.6.0';
+import { Photo, decodeImage } from './engine/photo.js?v=1.6.0';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=1.6.0';
+import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=1.6.0';
+import { buildField, traceLines } from './engine/auto.js?v=1.6.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=1.6.0';
+import { hexRgb, rgbHex, hslRgb, clamp, mulberry32 } from './engine/util.js?v=1.6.0';
 
-const APP = 'Kosmema', VERSION = '1.5.0';
+const APP = 'Kosmema', VERSION = '1.6.0';
 const $ = (id) => document.getElementById(id);
 const gridOv = $('gridov');
 const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
@@ -96,7 +96,47 @@ function rebuildCanvas() {
   fitView();
   updateGuides();
 }
+// ───────────────────────── grow-in animation ─────────────────────────
+// New stamps first appear on top of the canvas, growing in over Grow time, then settle into the art layer.
+let growing = [];   // { stamps, S, blend, lens, t0 }
+let growRaf = 0;
+const easeOf = {
+  smooth: (t) => 1 - Math.pow(1 - t, 3),
+  spin: (t) => 1 - Math.pow(1 - t, 3),
+  pop: (t) => { const c1 = 1.9, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); }
+};
+function emitStamps(stamps, S, st) {
+  if (!stamps || !stamps.length) return;
+  const blend = blendOf(st), lens = lensOf(st);
+  if (!kit.get('grow') || blend === 'erase') { R.drawStamps(stamps, S, blend, null, lens); return; }
+  growing.push({ stamps, S, blend, lens, t0: performance.now() });
+  if (!growRaf) growRaf = requestAnimationFrame(growTick);
+}
+function growTick(now) {
+  growRaf = 0;
+  const dur = kit.get('growMs');
+  while (growing.length && now - growing[0].t0 >= dur) {
+    const g = growing.shift();
+    R.drawStamps(g.stamps, g.S, g.blend, null, g.lens);
+  }
+  requestDraw();
+  if (growing.length) growRaf = requestAnimationFrame(growTick);
+}
+function flushGrowing() {
+  for (const g of growing) R.drawStamps(g.stamps, g.S, g.blend, null, g.lens);
+  growing = [];
+}
+function grownStamps(g, now) {
+  const t = Math.min(1, Math.max(0, (now - g.t0) / kit.get('growMs')));
+  const style = kit.get('growStyle'), k = Math.max(0.001, (easeOf[style] || easeOf.smooth)(t));
+  const spin = style === 'spin' ? (1 - t) * (1 - t) * Math.PI * 1.5 : 0;
+  return g.stamps.map((s) => (s.k === 1
+    ? Object.assign({}, s, { x2: s.x + (s.x2 - s.x) * Math.min(k, 1), y2: s.y + (s.y2 - s.y) * Math.min(k, 1) })
+    : Object.assign({}, s, { r: s.r * k, wl: s.wl * Math.min(k, 1), rot: s.rot + spin })));
+}
+
 function renderAll() {
+  growing = [];
   R.clear(R.art);
   const e = env();
   for (const st of doc.strokes) R.drawStamps(new StrokeGen(st, e).all(), e.S, blendOf(st), null, lensOf(st));
@@ -107,7 +147,8 @@ function compositeOpts(forExport) {
     bg: hexRgb(kit.get('bg')),
     photoA: photo ? (forExport ? kit.get('photoExp') : kit.get('photoA')) : 0,
     pm: photo ? photo.pm : [1, 1, 0, 0],
-    paste: [0.16, 0.16, 0.175]
+    paste: [0.16, 0.16, 0.175],
+    grain: kit.get('grain'), mottle: kit.get('mottle')
   };
 }
 
@@ -119,6 +160,7 @@ function drawNow() {
   const o = compositeOpts(false);
   o.off = [view.ox, view.oy, view.z];
   R.composite(null, cv.width, cv.height, o);
+  if (growing.length) { const now = performance.now(); for (const g of growing) R.overlay(grownStamps(g, now), g.S, view, g.lens); }
   if (preview && preview.length) R.overlay(preview, Math.min(doc.W, doc.H), view, previewSt ? lensOf(previewSt) : null);
   if (liveRec) captureFrame();
 }
@@ -175,6 +217,7 @@ function newStroke(extra) {
 }
 function startStroke(nx, ny, p) {
   if (curPoly) endPoly();
+  if (tool === 'erase') flushGrowing();   // settle growing shapes first, so the eraser reaches them
   const st = newStroke();
   doc.strokes.push(st);
   const guide = shiftDown ? 'line' : kit.get('guide');
@@ -223,7 +266,7 @@ function pushPoint(nx, ny, p, t) {
     return;
   }
   st.pts.push(+nx.toFixed(5), +ny.toFixed(5), Math.round(t), +p.toFixed(3));
-  R.drawStamps(live.gen.feed(st.pts.length >> 2), live.e.S, blendOf(st), null, lensOf(st));
+  emitStamps(live.gen.feed(st.pts.length >> 2), live.e.S, st);
   requestDraw();
 }
 function moveStroke(nx, ny, p, time) {
@@ -240,7 +283,7 @@ function endStroke(nx, ny, p, time) {
     preview = null;
     const made = live.st.pts.length >= 8 ? new StrokeGen(live.st, live.e).all() : [];
     if (!made.length) { cancelStroke(); return; }
-    R.drawStamps(made, live.e.S, blendOf(live.st), null, lensOf(live.st));
+    emitStamps(made, live.e.S, live.st);
     requestDraw();
   } else if (nx != null && kit.get('smooth') > 0.05) {
     const pts = live.st.pts, n = pts.length;
@@ -278,7 +321,7 @@ function drawVertex(st, pt) {
   const e = env(), g = new StrokeGen(st, e), n = st.pts.length >> 2;
   g.feed(n);
   st.pts.push(...pt);
-  R.drawStamps(g.feed(n + 1), e.S, blendOf(st), null, lensOf(st));
+  emitStamps(g.feed(n + 1), e.S, st);
   requestDraw();
 }
 function closePoly() {
@@ -702,7 +745,11 @@ function recSize() {
 }
 function captureFrame() {
   if (!rec.active || !recTarget) return;
-  const px = R.frame(recTarget.w, recTarget.h, compositeOpts(true), recTarget);
+  const o = compositeOpts(true), k = recTarget.w / R.art.w, now = performance.now();
+  o.off = [0, 0, k];
+  R.composite(recTarget, recTarget.w, recTarget.h, o);
+  for (const g of growing) R.overlayTo(recTarget, grownStamps(g, now), g.S, k, g.lens);
+  const px = R.read(recTarget);
   recCtx.putImageData(new ImageData(new Uint8ClampedArray(px.buffer), recTarget.w, recTarget.h), 0, 0);
   rec.onFrame();
 }
@@ -759,13 +806,13 @@ async function replay(record) {
       const s = doc.strokes[st.si];
       if (!st.gen) st.gen = new StrokeGen(s, st.e);
       const before = st.gen.i, need = Math.min(st.gen.count(), before + (target - st.fed));
-      R.drawStamps(st.gen.feed(need), st.e.S, blendOf(s), null, lensOf(s));
+      emitStamps(st.gen.feed(need), st.e.S, s);
       st.fed += st.gen.i - before;
       if (st.gen.done()) { st.si++; st.gen = null; }
     }
     drawQueued = false; drawNow();
     if (record) captureFrame();
-    if (st.fed >= total) {
+    if (st.fed >= total && !growing.length) {
       if (!st.end) st.end = now;
       if (now - st.end > (record ? 1200 : 0)) { replaying = null; if (record) stopRec(); return; }
     }
@@ -1237,7 +1284,7 @@ kit = SnickerKit.create({
     if (id === 'palette') { const pal = PALETTES.find((x) => x[0] === v); if (pal) { pal[1].forEach((c, i) => kit.set('s' + (i + 1), c)); if (kit.get('cmode') === 'solid' || kit.get('cmode') === 'photo') kit.set('cmode', 'swatch'); } }
     else if (/^s[1-5]$/.test(id) && !loading && kit.get('palette') !== 'custom') { const pal = PALETTES.find((x) => x[0] === kit.get('palette')); if (pal && pal[1][+id[1] - 1] !== v) kit.set('palette', 'custom'); }
     if (id === 'canvasShape' || id === 'canvasRes') { if (!loading) rebuildCanvas(); }
-    else if (id === 'bg' || id === 'photoA') requestDraw();
+    else if (id === 'bg' || id === 'photoA' || id === 'grain' || id === 'mottle') requestDraw();
     else if (id === 'size' || id === 'shape') updateCursor();
     else if (id === 'path') { if (v !== 'poly') endPoly(); syncPolyButtons(); }
     else if (id === 'sym' || id === 'symN' || id === 'symCx' || id === 'symCy' || id === 'symGuide') updateGuides();

@@ -56,6 +56,8 @@ export function sections(app) {
         { id: 'metal', label: 'Metal sheen', value: D.metal, min: 0, max: 1, step: 0.01, rnd: [0, 0.8], rndZero: 0.5, keys: 'gold brass chrome deco' },
         { id: 'fill', label: 'Fill shapes', value: D.fill, rand: true },
         { id: 'fillA', label: 'Fill opacity', value: D.fillA, min: 0, max: 1, step: 0.01, rnd: [0.2, 1] },
+        { id: 'drip', label: 'Drips', value: D.drip, min: 0, max: 1, step: 0.01, rnd: [0, 0.6], rndZero: 0.7, keys: 'paint run drip melt' },
+        { id: 'dripLen', label: 'Drip length', value: D.dripLen, min: 0.3, max: 8, step: 0.01, rnd: [1, 4] },
         { id: 'opacity', label: 'Opacity', value: D.opacity, min: 0.01, max: 1, step: 0.01, rnd: [0.45, 1] },
         { id: 'blend', label: 'Blend', value: D.blend, options: [{ value: 'normal', label: 'Normal' }, { value: 'add', label: 'Glow' }, { value: 'screen', label: 'Screen' }] },
         { type: 'group', label: 'Angle' },
@@ -91,7 +93,11 @@ export function sections(app) {
         { id: 'spdWidth', label: 'Speed → width', value: D.spdWidth, min: -1, max: 1, step: 0.01, keys: 'draw speed velocity' },
         { id: 'spdAlpha', label: 'Speed → opacity', value: D.spdAlpha, min: -1, max: 1, step: 0.01, keys: 'draw speed velocity' },
         { id: 'pressure', label: 'Pen pressure → size', value: true, keys: 'stylus pencil' },
-        { id: 'smooth', label: 'Smoothing', value: 0.35, min: 0, max: 0.95, step: 0.01, norand: true, keys: 'stabilizer lazy' }
+        { id: 'smooth', label: 'Smoothing', value: 0.35, min: 0, max: 0.95, step: 0.01, norand: true, keys: 'stabilizer lazy' },
+        { type: 'group', label: 'Animation' },
+        { id: 'grow', label: 'Grow in', value: true, norand: true, keys: 'animate animation grow pop meditative' },
+        { id: 'growMs', label: 'Grow time', value: 380, min: 80, max: 2000, step: 10, unit: ' ms', norand: true },
+        { id: 'growStyle', label: 'Style', value: 'smooth', norand: true, options: [{ value: 'smooth', label: 'Smooth' }, { value: 'pop', label: 'Pop' }, { value: 'spin', label: 'Spin in' }] }
       ]
     },
     {
@@ -167,6 +173,8 @@ export function sections(app) {
       id: 'canvas', title: 'Canvas', icon: 'layers', params: [
         { id: 'bg', label: 'Paper', value: '#15151a', keys: 'background' },
         { id: 'photoA', label: 'Photo while drawing', value: 0.6, min: 0, max: 1, step: 0.01, keys: 'trace opacity' },
+        { id: 'grain', label: 'Grain', value: 0, min: 0, max: 1, step: 0.01, keys: 'noise film texture' },
+        { id: 'mottle', label: 'Paper texture', value: 0, min: 0, max: 1, step: 0.01, keys: 'grunge aged worn mottled scratches' },
         { id: 'photoExp', label: 'Photo in export', value: 0, min: 0, max: 1, step: 0.01, keys: 'background opacity' },
         { id: 'canvasShape', label: 'Shape', value: 'square', dropdown: true, options: [
           { value: 'square', label: 'Square' }, { value: 'portrait', label: 'Portrait 3:4' }, { value: 'landscape', label: 'Landscape 4:3' },

@@ -317,15 +317,32 @@ export class StrokeGen {
           const c = tp(x + ux * off, y + uy * off);
           let rj0 = rot + (j * s.twist * Math.PI) / 180;
           if (T.m) rj0 = -rj0;   // M·R(θ) = R(−θ)·M, and the flip supplies the M
+          const col = this._color(base, j, c[0], c[1], rj);
           out.shapes.push({
             k: 0, x: c[0], y: c[1], r: rj, rot: rj0 + T.th, id: sid,
             sides: sid === 20 ? this.rng() : s.sides, sp: s.sp, asp: s.aspect,
             wl: (s.outline / 1000) * wm, fa: s.fill ? s.fillA : 0, shade: s.shade,
             stripes: Math.max(1, Math.round(s.stripes || 1)), gap: s.stripeGap || 0, metal: s.metal || 0,
-            col: this._color(base, j, c[0], c[1], rj), a: base.a, flip: T.m
+            col, a: base.a, flip: T.m
           });
+          if (j === 0 && s.drip > 0 && !this.erase && this.rng() < s.drip) this._drip(out, c[0], c[1], rj, col, base.a);
         }
       }
+    }
+  }
+
+  // paint drips: 1–3 runs straight down the canvas (always down, whatever the symmetry), each with a thicker
+  // neck where it leaves the shape, a thin trail and a bead at the end
+  _drip(out, x, y, r, col, a) {
+    const R = this.rng, s = this.s, n = 1 + Math.floor(R() * R() * 3);
+    for (let i = 0; i < n; i++) {
+      const x0 = x + (R() - 0.5) * r * 1.1, y0 = y + r * (0.15 + R() * 0.45);
+      const L = (s.dripLen || 2) * r * (0.25 + R() * R() * 1.3), w = r * (0.06 + R() * 0.1);
+      const seg = (ya, yb, ww) => out.shapes.push({ k: 1, x: x0, y: ya, x2: x0, y2: yb, w: ww, col, a });
+      seg(y0 - w, y0 + L * 0.22, w * 1.9);
+      seg(y0, y0 + L * 0.55, w * 1.35);
+      seg(y0, y0 + L, w);
+      out.shapes.push({ k: 0, x: x0, y: y0 + L, r: w * 0.95, rot: 0, id: 0, sides: 0, sp: 0, asp: 1, wl: 0, fa: 1, shade: 1, stripes: 1, gap: 0, metal: 0, col, a, flip: false });
     }
   }
 
@@ -358,7 +375,7 @@ export class StrokeGen {
 
 // the settings a stroke keeps (everything that shapes its stamps)
 export const STROKE_KEYS = [
-  'shape', 'shape2', 'shape3', 'seqMode', 'lens', 'lensAmt', 'gridType', 'gridSpokes', 'path', 'spacing', 'count', 'nest', 'twist', 'stackY', 'aspect', 'sides', 'sp',
+  'drip', 'dripLen', 'shape', 'shape2', 'shape3', 'seqMode', 'lens', 'lensAmt', 'gridType', 'gridSpokes', 'path', 'spacing', 'count', 'nest', 'twist', 'stackY', 'aspect', 'sides', 'sp',
   'size', 'sizeJit', 'outline', 'stripes', 'stripeGap', 'lineW', 'fill', 'fillA', 'shade', 'metal',
   'angle', 'angleJit', 'randAngle', 'follow',
   'scatter', 'grid', 'gridSize', 'onePerCell', 'spdSize', 'spdWidth', 'spdAlpha', 'pressure', 'opacity',

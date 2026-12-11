@@ -7,11 +7,11 @@ export const BRUSH_DEFAULTS = {
   size: 6, sizeJit: 0, outline: 3, stripes: 1, stripeGap: 1.5, lineW: 2, fill: false, fillA: 1, shade: 1, metal: 0,
   angle: 0, angleJit: 0, randAngle: false, follow: false, scatter: 0,
   grid: false, gridSize: 4, gridType: 'square', gridSpokes: 12, onePerCell: true,
-  shape2: 'off', shape3: 'off', seqMode: 'order', lens: 'off', lensAmt: 0.5,
+  shape2: 'off', shape3: 'off', seqMode: 'order', lens: 'off', lensAmt: 0.5, drip: 0, dripLen: 2,
   spdSize: 0, spdWidth: 0, spdAlpha: 0, opacity: 1, reach: 10, density: 0.3, blend: 'normal'
 };
 
-export const CATEGORIES = ['Art Deco', 'Lens', 'Circles', 'Blocks', 'Triangles', 'Polygons', 'Stars', 'Lines', 'Webs', 'Organic', 'Mosaic', 'Neon'];
+export const CATEGORIES = ['Art Deco', 'Retro', 'Lens', 'Circles', 'Blocks', 'Triangles', 'Polygons', 'Stars', 'Lines', 'Webs', 'Organic', 'Mosaic', 'Neon'];
 
 const B = [];
 const b = (cat, name, o) => B.push({ cat, name, id: (cat + '-' + name).toLowerCase().replace(/[^a-z0-9]+/g, '-'), set: o });
@@ -39,6 +39,17 @@ b('Art Deco', 'Speed lines', { shape: 'none', path: 'speed', lineW: 1.3, stripes
 b('Art Deco', 'Inlay rings', { ...M, outline: 1, stripes: 4, stripeGap: 2, fill: true, fillA: 0.18, metal: 0.8, spacing: 160, size: 9 });
 b('Art Deco', 'Jewel chain', { ...F, shape: 'diamond', shape2: 'circle', shape3: 'sparkle', sp: 0.35, metal: 0.55, path: 'chain', lineW: 1, spacing: 150, size: 5 });
 b('Art Deco', 'Diamond inlay', { ...M, shape: 'diamond', sp: 0.3, outline: 1.2, stripes: 3, stripeGap: 1.6, fill: true, fillA: 0.15, metal: 0.6, spacing: 170, size: 9 });
+
+// Retro: big translucent geometry layered at isometric angles (draw with the Straight guide at 30° snap)
+const RT = { fill: true, outline: 0, opacity: 1 };
+b('Retro', 'Big shards', { ...RT, shape: 'poly', sides: 3, fillA: 0.55, angle: 30, size: 32, sizeJit: 0.35, spacing: 260 });
+b('Retro', 'Glass panes', { ...RT, shape: 'square', aspect: 0.6, fillA: 0.45, angle: 30, size: 26, sizeJit: 0.4, spacing: 220 });
+b('Retro', 'Long bars', { ...RT, shape: 'square', aspect: 5, follow: true, fillA: 0.7, size: 6, spacing: 140 });
+b('Retro', 'Thin rails', { shape: 'none', path: 'speed', lineW: 2.2, stripes: 3, stripeGap: 2.5, opacity: 0.8, spacing: 20, size: 6 });
+b('Retro', 'Rings', { fill: false, outline: 9, size: 16, sizeJit: 0.3, spacing: 300 });
+b('Retro', 'Bead rods', { ...RT, shape: 'circle', path: 'chain', lineW: 3, size: 5, spacing: 600 });
+b('Retro', 'Drip shards', { ...RT, shape: 'poly', sides: 3, fillA: 0.85, angle: 30, size: 18, sizeJit: 0.4, spacing: 220, drip: 0.7, dripLen: 3 });
+b('Retro', 'Drippy dots', { ...RT, size: 5, sizeJit: 0.5, scatter: 0.6, spacing: 160, drip: 0.6, dripLen: 4 });
 
 // Lens (Fragment-style): the fill shows the photo, transformed inside each shape. Load a photo to see it.
 const LF = { fill: true, fillA: 1, outline: 1, shade: 1.4 };
@@ -201,6 +212,7 @@ export const PALETTES = [
   ['Deco gold', ['#e3c46a', '#b08d3c', '#f5ecd0', '#1f3b2c', '#0d0d0d']],
   ['Deco jade', ['#2fa58a', '#d9c28a', '#f2ead3', '#0f5d4e', '#101010']],
   ['Miami Deco', ['#f7a8c4', '#7fd6d0', '#b8ecc6', '#fbe3b0', '#3e7cb1']],
+  ['Retro future', ['#1f3347', '#5f8796', '#e6ece4', '#f2a23a', '#e8742c']],
   ['Chrome & navy', ['#d7dde3', '#9aa6b2', '#ffffff', '#28467a', '#0b1d3a']]
 ];
 export const BRUSH_BY_ID = Object.fromEntries(B.map((x) => [x.id, x]));
