@@ -50,6 +50,8 @@ body:not(.tabbed) .km-credit { display: none; }   /* desktop: snicker-kit shows 
 .km-dice .sk-i { width: 15px; height: 15px; }
 .sk-pal-head .km-dice { margin-left: auto; }
 .sk-pal-head .km-dice + .sk-pin { margin-left: 0; }
+.sk-pal-head .km-dice + .km-dice, .km-grp .km-dice-sm + .km-dice-sm { margin-left: 2px; }
+.km-dicerow .km-reset-row { margin-left: auto; }
 .km-grp { display: flex !important; align-items: center; gap: 6px; }
 .km-grp .km-dice-sm { margin-left: auto; width: 20px; height: 20px; }
 .km-grp .km-dice-sm .sk-i { width: 13px; height: 13px; }

@@ -69,6 +69,7 @@ The app uses WebGL1 and has no dependencies. Desktop and phone layouts come from
 
 ## Changelog
 
+- **2.6.0**: reset buttons: each palette header resets its whole section, and each group heading resets just that group, back to the defaults (on phones, at the top of each tab).
 - **2.5.0**: every section now hides settings that do nothing right now: Sides and Shape detail by shape, copy settings until Copies > 1, Outline shade / Fill opacity / Glow size / Drip length until their effect is on, grid settings until Snap to grid is on (Polar spokes for Polar, Big blocks for Square), Arc sweep for the circle guide, Grow settings while Grow in is on, color settings for the chosen Color from, Lens amount when a lens is on, symmetry settings for the chosen symmetry, Paper 2 for gradient paper, Choose brushes for my ✓ brushes, Edge threshold for Edges. Empty group headings hide too.
 - **2.4.0**: Shape → Path shows only the settings the chosen path uses (for example Fan angle and Fan edge only for Radial arcs, Web reach and density only for Web and Fur).
 - **2.3.0**: from a photo of the original app: Hex trail, Double hex trail and Hex glass brushes (flat-top hexagons at a fixed angle, stamped close together so their edges line up into cube shapes; Hex glass is the see-through filled version that builds facets where passes overlap). Hex glass no longer uses a grid.
