@@ -6,7 +6,7 @@ export const BRUSH_DEFAULTS = {
   shape: 'circle', path: 'stamp', spacing: 100, count: 1, nest: 0.7, twist: 0, stackY: 0, aspect: 1, sides: 5, sp: 0.5,
   size: 6, sizeJit: 0, outline: 3, stripes: 1, stripeGap: 1.5, lineW: 2, fill: false, fillA: 1, shade: 1, metal: 0,
   angle: 0, angleJit: 0, randAngle: false, follow: false, scatter: 0,
-  grid: false, gridSize: 4, gridType: 'square', gridSpokes: 12, onePerCell: true,
+  grid: false, gridSize: 4, gridType: 'square', gridSpokes: 12, onePerCell: true, gridBig: 0,
   shape2: 'off', shape3: 'off', seqMode: 'order', lens: 'off', lensAmt: 0.5, drip: 0, dripLen: 2,
   angleStep: 0, fanAngle: 90, fanEdge: 'arc', streakDir: 'follow', streakWJit: 0, radarRays: 0.35, rayW: 3, radarSnap: 0, streakLen: 8, streakCross: 0.3, streakMode: 'lines', glow: 0, glowSize: 1.5,
   spdSize: 0, spdWidth: 0, spdAlpha: 0, opacity: 1, reach: 10, density: 0.3, blend: 'normal'
@@ -111,6 +111,7 @@ b('Triangles', 'Kites', { shape: 'diamond', sp: 0.2, fill: true, outline: 1.5, s
 // Polygons
 b('Polygons', 'Cubes', { ...F, shape: 'cube', sp: 0.2, spacing: 180, size: 12 });
 b('Polygons', 'Shaded cubes', { ...F, shape: 'cubeFaces', sp: 0.5, sizeJit: 0.4, spacing: 160, size: 12 });
+b('Polygons', 'Cube rings', { shape: 'cube', sp: 0.42, count: 2, nest: 0.5, fill: true, fillA: 1, outline: 0, spacing: 150, size: 14 });
 b('Polygons', 'Cube grid', { ...F, shape: 'cube', sp: 0.12, grid: true, gridType: 'hex', gridSize: 7, size: 8.1, angle: 0 });
 b('Polygons', 'Hexes', { ...F, shape: 'poly', sides: 6, spacing: 100 });
 b('Polygons', 'Pentagons', { shape: 'poly', sides: 5, outline: 2, randAngle: true, spacing: 110 });
@@ -209,6 +210,9 @@ b('Mosaic', 'Studs', { shape: 'rounded', sp: 0.2, fill: true, outline: 1, shade:
 b('Mosaic', 'Diamond grid', { ...F, shape: 'diamond', sp: 0.5, grid: true, gridSize: 3, size: 3.2 });
 b('Mosaic', 'Cross stitch', { shape: 'asterisk', sides: 2, sp: 0.25, angle: 45, grid: true, gridSize: 2, size: 2.6 });
 b('Mosaic', 'Pointillism', { ...F, size: 1.2, sizeJit: 0.3, scatter: 3, spacing: 15 });
+b('Mosaic', 'Hex glass', { ...F, shape: 'poly', sides: 6, angle: 0, grid: true, gridType: 'hexflat', gridSize: 5, size: 9.5, opacity: 0.3, scatter: 1.6, spacing: 18 });
+b('Mosaic', 'Pixel blocks', { ...F, shape: 'square', grid: true, gridSize: 4, size: 3.5, gridBig: 0.3 });
+b('Mosaic', 'Block rings', { shape: 'square', outline: 11, count: 3, nest: 0.55, opacity: 0.55, grid: true, gridSize: 6, size: 6, gridBig: 0.4 });
 b('Mosaic', 'Pixel rings', { shape: 'circle', outline: 2, grid: true, gridSize: 3, size: 3 });
 
 // Neon (additive: best on a dark paper)

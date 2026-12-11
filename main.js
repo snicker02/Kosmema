@@ -1,16 +1,16 @@
 // Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
 // A spiritual successor to Deco Sketch by Ben Guerrette. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { Renderer } from './engine/gl.js?v=2.1.0';
-import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=2.1.0';
-import { Photo, decodeImage } from './engine/photo.js?v=2.1.0';
-import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=2.1.0';
-import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=2.1.0';
-import { buildField, traceLines } from './engine/auto.js?v=2.1.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=2.1.0';
-import { hexRgb, rgbHex, hslRgb, clamp, mulberry32 } from './engine/util.js?v=2.1.0';
+import { Renderer } from './engine/gl.js?v=2.2.0';
+import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=2.2.0';
+import { Photo, decodeImage } from './engine/photo.js?v=2.2.0';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=2.2.0';
+import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=2.2.0';
+import { buildField, traceLines } from './engine/auto.js?v=2.2.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=2.2.0';
+import { hexRgb, rgbHex, hslRgb, clamp, mulberry32 } from './engine/util.js?v=2.2.0';
 
-const APP = 'Kosmema', VERSION = '2.1.0';
+const APP = 'Kosmema', VERSION = '2.2.0';
 const $ = (id) => document.getElementById(id);
 const gridOv = $('gridov');
 const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
@@ -539,13 +539,14 @@ function drawGridOverlay() {
   g.beginPath(); g.rect(ox, oy, aw, ah); g.clip();
   g.strokeStyle = 'rgba(255,255,255,0.17)'; g.lineWidth = Math.max(1, d * 0.8);
   g.beginPath();
-  if (type === 'hex') {
+  if (type === 'hex' || type === 'hexflat') {
+    const fl = type === 'hexflat', AW = fl ? ah : aw, AH = fl ? aw : ah;   // flat top: the same lattice with x and y swapped
     const h = (c * Math.sqrt(3)) / 2, R = c / Math.sqrt(3);
-    for (let j = -1; j <= ah / h + 1; j++) {
-      for (let q = Math.floor(-j / 2) - 1; q <= aw / c - j / 2 + 1; q++) {
-        const sx = ox + c * (q + j / 2), sy = oy + h * j;
+    for (let j = -1; j <= AH / h + 1; j++) {
+      for (let q = Math.floor(-j / 2) - 1; q <= AW / c - j / 2 + 1; q++) {
+        const u = c * (q + j / 2), v = h * j, sx = ox + (fl ? v : u), sy = oy + (fl ? u : v);
         for (let k = 0; k <= 6; k++) {
-          const a = Math.PI / 6 + (k * Math.PI) / 3, px = sx + Math.cos(a) * R, py = sy + Math.sin(a) * R;
+          const a = (fl ? 0 : Math.PI / 6) + (k * Math.PI) / 3, px = sx + Math.cos(a) * R, py = sy + Math.sin(a) * R;
           if (k) g.lineTo(px, py); else g.moveTo(px, py);
         }
       }
