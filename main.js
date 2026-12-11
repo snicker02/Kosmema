@@ -1,16 +1,16 @@
 // Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
 // A spiritual successor to Deco Sketch by Ben Guerrette. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { Renderer } from './engine/gl.js?v=1.8.0';
-import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=1.8.0';
-import { Photo, decodeImage } from './engine/photo.js?v=1.8.0';
-import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=1.8.0';
-import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=1.8.0';
-import { buildField, traceLines } from './engine/auto.js?v=1.8.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=1.8.0';
-import { hexRgb, rgbHex, hslRgb, clamp, mulberry32 } from './engine/util.js?v=1.8.0';
+import { Renderer } from './engine/gl.js?v=1.9.0';
+import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=1.9.0';
+import { Photo, decodeImage } from './engine/photo.js?v=1.9.0';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=1.9.0';
+import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=1.9.0';
+import { buildField, traceLines } from './engine/auto.js?v=1.9.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=1.9.0';
+import { hexRgb, rgbHex, hslRgb, clamp, mulberry32 } from './engine/util.js?v=1.9.0';
 
-const APP = 'Kosmema', VERSION = '1.8.0';
+const APP = 'Kosmema', VERSION = '1.9.0';
 const $ = (id) => document.getElementById(id);
 const gridOv = $('gridov');
 const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
@@ -67,7 +67,13 @@ function env(W = doc.W, H = doc.H) {
 }
 const blendOf = (st) => (st.tool === 'erase' ? 'erase' : st.s.blend || 'normal');
 const LENS_IDX = { zoom: 1, shift: 2, mirror: 3, rotate: 4, invert: 5, kaleido: 6, swirl: 7 };
-const lensOf = (st) => (photo && st.s.lens && LENS_IDX[st.s.lens] ? { mode: LENS_IDX[st.s.lens], amt: st.s.lensAmt, pm: photo.pm } : null);
+// per-stroke shader extras: lens (photo inside shapes) and glow strength
+const lensOf = (st) => {
+  const lens = photo && st.s.lens && LENS_IDX[st.s.lens];
+  const glow = st.s.glow > 0 ? st.s.glow : 0;
+  if (!lens && !glow) return null;
+  return { mode: lens ? LENS_IDX[st.s.lens] : 0, amt: st.s.lensAmt, pm: photo ? photo.pm : [1, 1, 0, 0], glow };
+};
 function snapshot() {
   const s = {};
   for (const k of STROKE_KEYS) { const v = kit.values[k]; s[k] = v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v; }

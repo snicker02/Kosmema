@@ -127,6 +127,7 @@ export class Renderer {
     for (; i < stamps.length && q < MAXQ; i++) {
       let st = stamps[i];
       let cx, cy, hx, hy, unit, rot, sh, ex, dc = SEGDEC, flip = false;
+      const gr = st.glow || 0;   // glow radius (su): the quad grows to hold the halo
       if (st.k === 1) {
         const dx = st.x2 - st.x, dy = st.y2 - st.y, L = Math.hypot(dx, dy) / 2;
         let rw = st.w / 2, a = st.a;
@@ -134,16 +135,17 @@ export class Renderer {
         if (a <= 0.002) continue;
         cx = (st.x + st.x2) / 2; cy = (st.y + st.y2) / 2;
         rot = Math.atan2(dy, dx); unit = rw;
-        hx = L + rw + pad; hy = rw + pad;
+        hx = L + rw + pad + gr; hy = rw + pad + gr;
+        if (gr) dc = [1, 0, 0, gr / rw];
         sh = [SEGMENT_ID, 0, 1, L / rw]; ex = [rw * S, 1, 1, 0];
         if (a !== st.a) st = Object.assign({}, st, { a });
       } else {
         if (st.r * S < 0.35 || st.a <= 0.002) continue;
         cx = st.x; cy = st.y; rot = st.rot; unit = st.r; flip = st.flip;
         const ow = st.wl / 2;
-        hx = st.r * st.asp * 1.2 + ow + pad; hy = st.r * 1.2 + ow + pad;
+        hx = st.r * st.asp * 1.2 + ow + pad + gr; hy = st.r * 1.2 + ow + pad + gr;
         sh = [st.id, st.wl / st.r, st.fa, st.sp]; ex = [st.r * S, st.shade, st.asp, st.sides];
-        dc = [st.stripes || 1, ((st.wl || 0) / st.r) * (1 + (st.gap || 0)), st.metal || 0, 0];
+        dc = [st.stripes || 1, ((st.wl || 0) / st.r) * (1 + (st.gap || 0)), st.metal || 0, gr / st.r];
       }
       const c = Math.cos(rot), s = Math.sin(rot), lx = hx / unit, ly = hy / unit, fx = flip ? -1 : 1;
       const o = q * 4 * FPV;
@@ -164,6 +166,7 @@ export class Renderer {
     gl.uniform4fv(P.u.u_xf, xf);
     gl.uniform1f(P.u.u_pxs, pxs);
     const lm = lens && this.hasPhoto ? lens.mode : 0;
+    gl.uniform1f(P.u.u_glow, lens && lens.glow ? lens.glow : 0);
     gl.uniform1f(P.u.u_lens, lm);
     gl.uniform1f(P.u.u_lensAmt, lens ? lens.amt : 0);
     gl.uniform4fv(P.u.u_pm, (lens && lens.pm) || [1, 1, 0, 0]);

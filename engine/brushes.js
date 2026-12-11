@@ -8,7 +8,7 @@ export const BRUSH_DEFAULTS = {
   angle: 0, angleJit: 0, randAngle: false, follow: false, scatter: 0,
   grid: false, gridSize: 4, gridType: 'square', gridSpokes: 12, onePerCell: true,
   shape2: 'off', shape3: 'off', seqMode: 'order', lens: 'off', lensAmt: 0.5, drip: 0, dripLen: 2,
-  radarRays: 0.35, rayW: 3, radarSnap: 0, streakLen: 8, streakCross: 0.3, streakMode: 'lines',
+  angleStep: 0, radarRays: 0.35, rayW: 3, radarSnap: 0, streakLen: 8, streakCross: 0.3, streakMode: 'lines', glow: 0, glowSize: 1.5,
   spdSize: 0, spdWidth: 0, spdAlpha: 0, opacity: 1, reach: 10, density: 0.3, blend: 'normal'
 };
 
@@ -53,6 +53,10 @@ b('Retro', 'Radar web', { shape: 'none', path: 'radar', lineW: 2.2, radarRays: 0
 b('Retro', 'Wedges', { ...RT, shape: 'wedge', sp: 0.15, fillA: 0.75, outline: 0, randAngle: true, sizeJit: 0.4, spacing: 200, size: 14 });
 b('Retro', 'Diamond frames', { shape: 'square', angle: 45, outline: 5, fill: false, count: 2, nest: 0.62, sizeJit: 0.5, scatter: 1, opacity: 0.85, spacing: 120, size: 5 });
 b('Retro', 'Box rails', { shape: 'none', path: 'streak', streakMode: 'ladder', streakLen: 9, streakCross: 0.45, lineW: 3, angle: 0, opacity: 0.95, spacing: 200, size: 8 });
+b('Retro', 'Iso cubes', { ...RT, shape: 'cubeFaces', sp: 0.5, fillA: 0.9, grid: true, gridType: 'hex', gridSize: 6, size: 7.3 });
+b('Retro', 'Iso faces', { ...RT, shape: 'diamond', sp: 0.2, fillA: 0.55, randAngle: true, angleStep: 60, sizeJit: 0.45, spacing: 200, size: 22 });
+b('Retro', 'Iso shards', { ...RT, shape: 'poly', sides: 3, fillA: 0.6, randAngle: true, angleStep: 60, sizeJit: 0.5, scatter: 0.5, spacing: 200, size: 24 });
+b('Retro', 'Iso slabs', { ...RT, shape: 'square', aspect: 3.5, fillA: 0.6, randAngle: true, angleStep: 60, sizeJit: 0.5, spacing: 180, size: 9 });
 b('Retro', 'Drip shards', { ...RT, shape: 'poly', sides: 3, fillA: 0.85, angle: 30, size: 18, sizeJit: 0.4, spacing: 220, drip: 0.7, dripLen: 3 });
 b('Retro', 'Drippy dots', { ...RT, size: 5, sizeJit: 0.5, scatter: 0.6, spacing: 160, drip: 0.6, dripLen: 4 });
 
@@ -104,6 +108,9 @@ b('Triangles', 'Teeth', { ...F, shape: 'poly', sides: 3, follow: true, angle: -9
 b('Triangles', 'Kites', { shape: 'diamond', sp: 0.2, fill: true, outline: 1.5, shade: 0.5, follow: true, spacing: 120 });
 
 // Polygons
+b('Polygons', 'Cubes', { ...F, shape: 'cube', sp: 0.2, spacing: 180, size: 12 });
+b('Polygons', 'Shaded cubes', { ...F, shape: 'cubeFaces', sp: 0.5, sizeJit: 0.4, spacing: 160, size: 12 });
+b('Polygons', 'Cube grid', { ...F, shape: 'cube', sp: 0.12, grid: true, gridType: 'hex', gridSize: 7, size: 8.1, angle: 0 });
 b('Polygons', 'Hexes', { ...F, shape: 'poly', sides: 6, spacing: 100 });
 b('Polygons', 'Pentagons', { shape: 'poly', sides: 5, outline: 2, randAngle: true, spacing: 110 });
 b('Polygons', 'Octagons', { shape: 'poly', sides: 8, fill: true, fillA: 0.5, outline: 1.5 });
@@ -149,6 +156,8 @@ b('Lines', 'Streaks', { shape: 'none', path: 'streak', streakMode: 'lines', stre
 b('Lines', 'Blueprint', { shape: 'none', path: 'streak', streakMode: 'lines', streakLen: 22, streakCross: 0.5, lineW: 0.7, opacity: 0.8, spacing: 120, size: 6 });
 b('Lines', 'Ladders', { shape: 'none', path: 'streak', streakMode: 'ladder', streakLen: 8, streakCross: 0.35, lineW: 2.6, spacing: 220, size: 7 });
 b('Lines', 'Ladder bundle', { shape: 'none', path: 'streak', streakMode: 'ladder', streakLen: 12, streakCross: 0, lineW: 1.8, scatter: 0.6, sizeJit: 0.4, spacing: 120, size: 6 });
+b('Lines', 'Skyline needles', { shape: 'none', path: 'streak', streakMode: 'rise', streakLen: 16, lineW: 2.2, opacity: 0.9, spacing: 35, size: 6 });
+b('Lines', 'Light fan', { ...F, shape: 'wedge', sp: 0.02, path: 'rays', lineW: 0, opacity: 0.13, blend: 'screen', spacing: 70, size: 6 });
 b('Lines', 'Radar', { shape: 'none', path: 'radar', lineW: 1.6, radarRays: 0.35, rayW: 3, spacing: 45, size: 5 });
 b('Lines', 'Radar rings', { shape: 'none', path: 'radar', lineW: 1.4, radarRays: 0.25, rayW: 2.5, radarSnap: 5, spacing: 45, size: 5 });
 b('Lines', 'Spider web', { shape: 'none', path: 'radar', lineW: 0.7, radarRays: 0.6, rayW: 1, radarSnap: 3, spacing: 30, size: 4 });
@@ -192,6 +201,10 @@ b('Mosaic', 'Pointillism', { ...F, size: 1.2, sizeJit: 0.3, scatter: 3, spacing:
 b('Mosaic', 'Pixel rings', { shape: 'circle', outline: 2, grid: true, gridSize: 3, size: 3 });
 
 // Neon (additive: best on a dark paper)
+b('Neon', 'Glow cubes', { ...F, shape: 'cube', sp: 0.15, glow: 0.55, glowSize: 1.6, spacing: 260, size: 22, sizeJit: 0.3 });
+b('Neon', 'Glow hex', { shape: 'poly', sides: 6, angle: 30, outline: 2.5, count: 2, nest: 0.72, glow: 0.5, glowSize: 1.4, spacing: 220, size: 18 });
+b('Neon', 'Glow lines', { shape: 'none', path: 'chain', lineW: 2, glow: 0.6, glowSize: 1.2, spacing: 25 });
+b('Neon', 'Glow web', { shape: 'none', path: 'web', lineW: 0.9, reach: 12, density: 0.3, glow: 0.45, glowSize: 0.9, spacing: 30 });
 b('Neon', 'Neon rings', { outline: 3, count: 2, nest: 0.8, blend: 'add', opacity: 0.7 });
 b('Neon', 'Glow dots', { ...F, blend: 'add', opacity: 0.25, sizeJit: 0.6, scatter: 0.6, spacing: 60 });
 b('Neon', 'Neon web', { shape: 'none', path: 'web', lineW: 0.6, reach: 12, density: 0.35, blend: 'add', opacity: 0.6, spacing: 30 });

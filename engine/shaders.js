@@ -8,7 +8,7 @@ attribute vec2 a_loc;   // shape space (shape radius = 1)
 attribute vec4 a_col;   // rgb + alpha
 attribute vec4 a_shp;   // shape id, outline width (shape units), fill alpha, shape param
 attribute vec4 a_ex;    // pixels per shape unit, outline shade, aspect, sides / seed
-attribute vec4 a_dec;   // pinstripe count, pinstripe gap (shape units), metal sheen, unused
+attribute vec4 a_dec;   // pinstripe count, pinstripe gap (shape units), metal sheen, glow radius (shape units)
 attribute vec2 a_ctr;   // stamp centre in art pixels (lens stamps)
 uniform vec4 u_xf;      // clip = pos * xf.xy + xf.zw
 varying vec2 vL;
@@ -38,6 +38,7 @@ uniform float u_lens;   // 0 off, 1 zoom, 2 shift, 3 mirror, 4 rotate, 5 invert,
 uniform float u_lensAmt;
 uniform vec4 u_pm;      // photo uv = canvas uv * pm.xy + pm.zw
 uniform vec2 u_tres;    // size in pixels of the layer the stamp positions refer to
+uniform float u_glow;   // glow strength for this stroke (0 = off)
 const float PI = 3.14159265;
 
 float dot2(vec2 v) { return dot(v, v); }
@@ -213,6 +214,17 @@ float sdColumn(vec2 p, float n, float k) {
   d = min(d, sdBox(p - vec2(0.0, 0.88), vec2(0.5, 0.08)));
   return d;
 }
+// isometric cube seen from above: pointy-top hexagon edges plus the three inner edges from the centre
+// (to the upper-left, upper-right and bottom corners), as a line drawing
+float sdHexPt(vec2 p) { return sdNgon(vec2(-p.y, p.x) / 0.95, 6.0) * 0.95; }
+float sdCube(vec2 p, float k) {
+  float th = 0.035 + 0.12 * k;
+  float d = abs(sdHexPt(p));
+  d = min(d, sdSeg(p, vec2(0.0), vec2(-0.8227, -0.475)));
+  d = min(d, sdSeg(p, vec2(0.0), vec2(0.8227, -0.475)));
+  d = min(d, sdSeg(p, vec2(0.0), vec2(0.0, 0.95)));
+  return d - th;
+}
 float sdLattice(vec2 p, float n, float k) {
   float outer = sdRhombus(p, vec2(0.95, 0.95));
   float s = max(n, 2.0) * 0.7;
@@ -225,7 +237,7 @@ float sdLattice(vec2 p, float n, float k) {
 // id: 0 circle 1 square 2 rounded 3 polygon 4 star 5 sparkle 6 diamond 7 cross 8 heart 9 dome 10 arc 11 moon
 //     12 leaf 13 flower 14 gear 15 spiral 16 dash 17 chevron 18 asterisk 19 drop 20 blob
 //     Art Deco: 21 sunburst 22 fan 23 ziggurat 24 stepped arch 25 chevron stack 26 fountain 27 bolt 28 column
-//     29 lattice 31 keystone 32 wedge; 30 segment
+//     29 lattice 31 keystone 32 wedge 33 cube 34 cube faces; 30 segment
 float shapeSD(float id, vec2 p, float k, float n) {
   if (id < 0.5) return length(p) - 1.0;
   if (id < 1.5) return sdBox(p, vec2(0.8));
@@ -291,6 +303,8 @@ float shapeSD(float id, vec2 p, float k, float n) {
   if (id < 27.5) return sdBolt(p, k);
   if (id < 28.5) return sdColumn(p, n, k);
   if (id < 29.5) return sdLattice(p, n, k);
+  if (id > 33.5) return sdHexPt(p);   // solid cube; its three faces are shaded in main()
+  if (id > 32.5) return sdCube(p, k);
   if (id > 31.5) {   // wedge / pie slice, apex at the centre, opening upward; detail = how wide
     float ap = PI * (0.08 + 0.85 * k);
     vec2 c = vec2(sin(ap), cos(ap));
@@ -323,7 +337,14 @@ void main() {
     }
   }
   float a = oc + fc * (1.0 - oc);
-  if (a <= 0.0) discard;
+  float ga = 0.0;
+  if (u_glow > 0.0 && vD.w > 0.0) {   // soft halo outside whatever is painted (fill and / or outline)
+    float de = 1e5;
+    if (fa > 0.0) de = d;
+    if (wl > 0.0) de = min(de, abs(d) - 0.5 * wl);
+    if (de > 0.0) ga = u_glow * exp(-3.0 * de / vD.w);
+  }
+  if (a <= 0.0 && ga <= 0.004) discard;
   vec3 col = vC.rgb;
   vec3 fcol = col;
   bool lensOn = u_lens > 0.5 && (id < 29.5 || id > 30.5);
@@ -348,6 +369,11 @@ void main() {
     fcol = texture2D(u_photo, puv).rgb;
     if (u_lens > 4.5 && u_lens < 5.5) fcol = 1.0 - fcol;
   }
+  if (id > 33.5 && id < 34.5) {   // cube faces: top light, left medium, right dark (detail = contrast)
+    float an = atan(p.y, p.x);
+    float sh = (an > -2.618 && an < -0.5236) ? 1.0 + 0.25 * k : (an > -0.5236 && an < 1.5708) ? 1.0 - 0.75 * (0.35 + 0.5 * k) : 1.0 - 0.4 * (0.35 + 0.5 * k);
+    fcol = clamp(fcol * sh + (sh > 1.0 ? (sh - 1.0) * 0.5 : 0.0), 0.0, 1.0);
+  }
   if (vD.z > 0.0) {   // metal: a soft vertical sheen with one bright band, in the shape's own frame
     float t = vL.y;
     float sheen = 0.62 + 0.38 * cos(t * 2.4 + 0.9);
@@ -356,6 +382,9 @@ void main() {
     if (!lensOn) fcol = col;
   }
   vec3 pm = col * vE.y * oc + fcol * fc * (1.0 - oc);
+  vec3 gcol = wl > 0.0 ? col * vE.y : fcol;
+  pm += gcol * ga * (1.0 - a);
+  a += ga * (1.0 - a);
   gl_FragColor = vec4(pm, a) * vC.a;
 }`;
 
