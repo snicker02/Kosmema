@@ -124,6 +124,7 @@ export class StrokeGen {
     this.prev = [x, y, t];
     if (d < 1e-7) return;
     this.dir = Math.atan2(dy, dx);
+    this.hasDir = true;
     const s = this.s;
     const spd01 = 1 - Math.exp(-this.speed / 1.2);
     const diam = (s.size / 100) * Math.pow(2, s.spdSize * (2 * spd01 - 1));
@@ -182,6 +183,29 @@ export class StrokeGen {
       if (path === 'chain' && last) segs.push([last[0], last[1], x, y, 1]);
       else if (path === 'rays' && this.first) segs.push([this.first[0], this.first[1], x, y, 1]);
       else if (path === 'echo') { const o = this.origin || this.first; if (o) segs.push([o[0], o[1], x, y, 1]); }
+      else if (path === 'streak' && this.hasDir) {   // long lines / ladder boxes along the stroke (+ angle), sometimes across; waits for a direction
+        const sz = s.size / 100, ang = this.dir + (s.angle * Math.PI) / 180;
+        const one = (a0) => {
+          const dx = Math.cos(a0), dy = Math.sin(a0), nx = -dy, ny = dx;
+          const L = sz * (s.streakLen || 8) * (0.3 + R() * 0.7), off = (R() - 0.5) * L * 0.7;
+          const cx = x + dx * off, cy = y + dy * off;
+          if (s.streakMode === 'ladder') {
+            const w = sz * (0.45 + R() * 0.75), hw = w / 2, hl = L / 2;
+            const P = (u, v) => [cx + dx * u + nx * v, cy + dy * u + ny * v];
+            const c = [P(-hl, -hw), P(hl, -hw), P(hl, hw), P(-hl, hw)];
+            for (let k = 0; k < 4; k++) segs.push([c[k][0], c[k][1], c[(k + 1) % 4][0], c[(k + 1) % 4][1], 1]);
+            const cells = Math.min(60, Math.floor(L / w));
+            for (let k = 1; k < cells; k++) {   // dividers: square cells
+              const u = -hl + (L * k) / cells, a = P(u, -hw), b = P(u, hw);
+              segs.push([a[0], a[1], b[0], b[1], 0.9]);
+            }
+          } else {
+            segs.push([cx - dx * L / 2, cy - dy * L / 2, cx + dx * L / 2, cy + dy * L / 2, 1, 0.5 + R()]);
+          }
+        };
+        one(ang);
+        if (R() < (s.streakCross || 0)) one(ang + Math.PI / 2);
+      }
       else if (path === 'radar' && this.first) {   // rays from the stroke's start + arcs around it between stamps
         const cx = this.first[0], cy = this.first[1];
         let rr = Math.hypot(x - cx, y - cy);
@@ -407,7 +431,7 @@ export class StrokeGen {
 
 // the settings a stroke keeps (everything that shapes its stamps)
 export const STROKE_KEYS = [
-  'drip', 'dripLen', 'radarRays', 'rayW', 'radarSnap', 'shape', 'shape2', 'shape3', 'seqMode', 'lens', 'lensAmt', 'gridType', 'gridSpokes', 'path', 'spacing', 'count', 'nest', 'twist', 'stackY', 'aspect', 'sides', 'sp',
+  'drip', 'dripLen', 'streakLen', 'streakCross', 'streakMode', 'radarRays', 'rayW', 'radarSnap', 'shape', 'shape2', 'shape3', 'seqMode', 'lens', 'lensAmt', 'gridType', 'gridSpokes', 'path', 'spacing', 'count', 'nest', 'twist', 'stackY', 'aspect', 'sides', 'sp',
   'size', 'sizeJit', 'outline', 'stripes', 'stripeGap', 'lineW', 'fill', 'fillA', 'shade', 'metal',
   'angle', 'angleJit', 'randAngle', 'follow',
   'scatter', 'grid', 'gridSize', 'onePerCell', 'spdSize', 'spdWidth', 'spdAlpha', 'pressure', 'opacity',

@@ -8,7 +8,7 @@ export const BRUSH_DEFAULTS = {
   angle: 0, angleJit: 0, randAngle: false, follow: false, scatter: 0,
   grid: false, gridSize: 4, gridType: 'square', gridSpokes: 12, onePerCell: true,
   shape2: 'off', shape3: 'off', seqMode: 'order', lens: 'off', lensAmt: 0.5, drip: 0, dripLen: 2,
-  radarRays: 0.35, rayW: 3, radarSnap: 0,
+  radarRays: 0.35, rayW: 3, radarSnap: 0, streakLen: 8, streakCross: 0.3, streakMode: 'lines',
   spdSize: 0, spdWidth: 0, spdAlpha: 0, opacity: 1, reach: 10, density: 0.3, blend: 'normal'
 };
 
@@ -52,6 +52,7 @@ b('Retro', 'Bead rods', { ...RT, shape: 'circle', path: 'chain', lineW: 3, size:
 b('Retro', 'Radar web', { shape: 'none', path: 'radar', lineW: 2.2, radarRays: 0.45, rayW: 3.5, radarSnap: 6, opacity: 0.9, spacing: 50, size: 6 });
 b('Retro', 'Wedges', { ...RT, shape: 'wedge', sp: 0.15, fillA: 0.75, outline: 0, randAngle: true, sizeJit: 0.4, spacing: 200, size: 14 });
 b('Retro', 'Diamond frames', { shape: 'square', angle: 45, outline: 5, fill: false, count: 2, nest: 0.62, sizeJit: 0.5, scatter: 1, opacity: 0.85, spacing: 120, size: 5 });
+b('Retro', 'Box rails', { shape: 'none', path: 'streak', streakMode: 'ladder', streakLen: 9, streakCross: 0.45, lineW: 3, angle: 0, opacity: 0.95, spacing: 200, size: 8 });
 b('Retro', 'Drip shards', { ...RT, shape: 'poly', sides: 3, fillA: 0.85, angle: 30, size: 18, sizeJit: 0.4, spacing: 220, drip: 0.7, dripLen: 3 });
 b('Retro', 'Drippy dots', { ...RT, size: 5, sizeJit: 0.5, scatter: 0.6, spacing: 160, drip: 0.6, dripLen: 4 });
 
@@ -143,6 +144,11 @@ b('Lines', 'Echo dots', { ...F, size: 1.5, path: 'echo', lineW: 0.8, spacing: 12
 b('Lines', 'Radiating', { ...F, size: 2, path: 'rays', lineW: 1.2, spacing: 60 });
 b('Lines', 'Radial arcs', { ...F, shape: 'arc', sp: 0.6, follow: true, angle: 90, path: 'chain', lineW: 1, spacing: 120, size: 7 });
 b('Lines', 'Dot dash', { ...F, shape: 'dash', shape2: 'circle', shape3: 'none', sp: 0.25, follow: true, spacing: 130, size: 4 });
+b('Lines', 'Long lines', { shape: 'none', path: 'streak', streakMode: 'lines', streakLen: 10, streakCross: 0.35, lineW: 1.4, spacing: 160, size: 6 });
+b('Lines', 'Streaks', { shape: 'none', path: 'streak', streakMode: 'lines', streakLen: 16, streakCross: 0, lineW: 2.2, sizeJit: 0.3, scatter: 1.2, spacing: 90, size: 6 });
+b('Lines', 'Blueprint', { shape: 'none', path: 'streak', streakMode: 'lines', streakLen: 22, streakCross: 0.5, lineW: 0.7, opacity: 0.8, spacing: 120, size: 6 });
+b('Lines', 'Ladders', { shape: 'none', path: 'streak', streakMode: 'ladder', streakLen: 8, streakCross: 0.35, lineW: 2.6, spacing: 220, size: 7 });
+b('Lines', 'Ladder bundle', { shape: 'none', path: 'streak', streakMode: 'ladder', streakLen: 12, streakCross: 0, lineW: 1.8, scatter: 0.6, sizeJit: 0.4, spacing: 120, size: 6 });
 b('Lines', 'Radar', { shape: 'none', path: 'radar', lineW: 1.6, radarRays: 0.35, rayW: 3, spacing: 45, size: 5 });
 b('Lines', 'Radar rings', { shape: 'none', path: 'radar', lineW: 1.4, radarRays: 0.25, rayW: 2.5, radarSnap: 5, spacing: 45, size: 5 });
 b('Lines', 'Spider web', { shape: 'none', path: 'radar', lineW: 0.7, radarRays: 0.6, rayW: 1, radarSnap: 3, spacing: 30, size: 4 });

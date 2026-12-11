@@ -35,6 +35,7 @@ export function sections(app) {
           { value: 'stamp', label: 'Stamps' }, { value: 'chain', label: 'Chain (connect stamps)' },
           { value: 'rays', label: 'Rays from start' }, { value: 'echo', label: 'Echo (rays from last stroke end)' },
           { value: 'web', label: 'Web (connect nearby)' }, { value: 'radar', label: 'Radar (rays + arcs round the start)' },
+          { value: 'streak', label: 'Long lines / ladders' },
           { value: 'fur', label: 'Fur' }, { value: 'poly', label: 'Polyline (tap points)' },
           { value: 'frieze', label: 'Frieze (straight band)' }, { value: 'speed', label: 'Speed lines' },
           { value: 'frame', label: 'Deco frame (drag a box)' }] },
@@ -42,6 +43,9 @@ export function sections(app) {
         { id: 'lineW', label: 'Line width', value: D.lineW, min: 0, max: 30, step: 0.1, rnd: [0.6, 4], keys: 'connect chain web' },
         { id: 'reach', label: 'Web reach', value: D.reach, min: 1, max: 50, step: 0.1, rnd: [4, 20], unit: '%' },
         { id: 'density', label: 'Web density', value: D.density, min: 0, max: 1, step: 0.01, rnd: [0.1, 0.5] },
+        { id: 'streakMode', label: 'Long lines as', value: D.streakMode, options: [{ value: 'lines', label: 'Lines' }, { value: 'ladder', label: 'Ladder boxes' }], keys: 'streak blueprint ladder boxes' },
+        { id: 'streakLen', label: 'Line length ×', value: D.streakLen, min: 1, max: 60, step: 0.1, rnd: [3, 20], keys: 'streak long' },
+        { id: 'streakCross', label: 'Crosswise', value: D.streakCross, min: 0, max: 1, step: 0.01, rnd: [0, 0.6], keys: 'perpendicular cross' },
         { id: 'radarRays', label: 'Radar rays', value: D.radarRays, min: 0, max: 1, step: 0.01, rnd: [0.1, 0.7], keys: 'spokes radial' },
         { id: 'rayW', label: 'Ray width ×', value: D.rayW, min: 0.2, max: 10, step: 0.01, rnd: [0.6, 5] },
         { id: 'radarSnap', label: 'Ring spacing', value: D.radarSnap, min: 0, max: 20, step: 0.1, rnd: [0, 8], rndZero: 0.4, unit: '%', keys: 'radar rings concentric' }
