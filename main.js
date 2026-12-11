@@ -1,16 +1,16 @@
 // Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
 // A spiritual successor to Deco Sketch by Ben Guerrette. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { Renderer } from './engine/gl.js?v=2.7.0';
-import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=2.7.0';
-import { Photo, decodeImage } from './engine/photo.js?v=2.7.0';
-import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=2.7.0';
-import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=2.7.0';
-import { buildField, traceLines } from './engine/auto.js?v=2.7.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=2.7.0';
-import { hexRgb, rgbHex, hslRgb, clamp, mulberry32 } from './engine/util.js?v=2.7.0';
+import { Renderer } from './engine/gl.js?v=2.7.1';
+import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=2.7.1';
+import { Photo, decodeImage } from './engine/photo.js?v=2.7.1';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=2.7.1';
+import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=2.7.1';
+import { buildField, traceLines } from './engine/auto.js?v=2.7.1';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=2.7.1';
+import { hexRgb, rgbHex, hslRgb, clamp, mulberry32 } from './engine/util.js?v=2.7.1';
 
-const APP = 'Kosmema', VERSION = '2.7.0';
+const APP = 'Kosmema', VERSION = '2.7.1';
 const $ = (id) => document.getElementById(id);
 const gridOv = $('gridov');
 const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
@@ -671,7 +671,9 @@ async function openAny(f) {
   if (/json/i.test(f.type) || /\.json$/i.test(f.name)) {
     try {
       const j = JSON.parse(await f.text());
-      if (j && j.app === APP && j.kind === 'brushes') importMyBrushes(j); else await loadDrawing(j);
+      if (j && j.app === APP && j.kind === 'brushes') importMyBrushes(j);
+      else if (j && j.values && !Array.isArray(j.strokes)) loadPresetFile(j);   // a preset (settings only), e.g. Export's "Also save the preset"
+      else await loadDrawing(j);
     } catch (e) { kit.toast('Not a Kosmema drawing or brushes file: ' + e.message); }
   } else if (/^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp|avif|heic)$/i.test(f.name)) loadPhoto(f);
   else kit.toast('Drop an image or a Kosmema drawing (.json)');
@@ -693,6 +695,14 @@ function download(blob, name) {
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+// a preset file holds settings only: apply them (photo color needs a photo, so it falls back to swatches)
+function loadPresetFile(j) {
+  const v = Object.assign({}, j.values);
+  if (v.cmode === 'photo' && !photo) v.cmode = 'swatch';
+  if (v.canvasShape === 'photo' && !photo) delete v.canvasShape;
+  kit.setAll(v); kit.commit();
+  kit.toast('Preset loaded (settings only: this file has no drawing in it)');
 }
 function saveDrawing() {
   if (!doc.strokes.length) { kit.toast('Nothing drawn yet'); return; }
@@ -1320,6 +1330,13 @@ const SECTION_DEFS = sections(appApi);
 kit = SnickerKit.create({
   app: APP, version: VERSION, viewer: stage,
   sections: SECTION_DEFS,
+  presetIn(j) {   // Presets > Load preset from file: a drawing file opens as a drawing; photo-only settings fall back without a photo
+    if (j && Array.isArray(j.strokes)) { loadDrawing(j).catch((e) => kit.toast('Not a Kosmema drawing: ' + e.message)); return {}; }
+    const v = Object.assign({}, (j && j.values) || j);
+    if (v.cmode === 'photo' && !photo) v.cmode = 'swatch';
+    if (v.canvasShape === 'photo' && !photo) delete v.canvasShape;
+    return v;
+  },
   actions: {
     open() { openFile('any'); },
     random() { randomizeGroups([].concat(...RANDOM_SECTIONS.map((id) => GROUPS[id])), true); },
