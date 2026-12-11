@@ -69,7 +69,7 @@ The app uses WebGL1 and has no dependencies. Desktop and phone layouts come from
 
 ## Changelog
 
-- **2.1.0**: from a video of the original app: Radial arcs get a Fan edge setting: Arcs, Straight (nested triangles), or Arcs in a triangle (the arcs are kept and a triangle outline follows the pen, kept on release); brushes Triangle arcs and Nested triangles.
+- **2.1.0**: from a video of the original app: Radial arcs get a Fan edge setting: Arcs, Straight (nested triangles), or Arcs in a triangle (the arcs are kept and a triangle outline follows the pen, kept on release); brushes Triangle arcs and Nested triangles. Square grids get Big blocks (some stamps fill a 2×2-cell block) with brushes Pixel blocks and Block rings.
 - **2.0.0**: from screenshots of the original app: Radial arcs path (outline arcs or filled sectors, Fan angle); Long lines can go at a fixed angle or at random snapped angles with Width variety; gradient paper; brushes Radial arcs, Wide arcs, Big sector, Pac, Sector + arcs, Scaffold, Barcode, Fixed streaks, Orange scaffold.
 - **1.9.0**: Glow (soft halo on any brush); Cube shapes (isometric lines, and solid with shaded top / left / right faces); Angle step (snap any rotation, e.g. 60° for isometric); Rays + Wedge = light beams; Rising needles mode for Long lines; brushes Glow cubes, Glow hex, Glow lines, Glow web, Skyline needles, Light fan, Cubes, Cube grid, Shaded cubes, Iso cubes, Iso faces, Iso shards, Iso slabs.
 - **1.8.0**: Long lines / ladders path (Line length ×, Crosswise, Lines or Ladder boxes) and brushes Long lines, Streaks, Blueprint, Ladders, Ladder bundle, Box rails.

@@ -93,6 +93,7 @@ export function sections(app) {
         { id: 'gridSize', label: 'Grid size', value: D.gridSize, min: 0.5, max: 20, log: true, step: 0.01, rnd: [2, 8], unit: '%', keys: 'cell ring spacing' },
         { id: 'gridSpokes', label: 'Polar spokes', value: D.gridSpokes, min: 3, max: 64, int: true, rnd: [6, 32] },
         { id: 'onePerCell', label: 'One per cell', value: D.onePerCell },
+        { id: 'gridBig', label: 'Big blocks', value: D.gridBig, min: 0, max: 1, step: 0.01, rnd: [0, 0.5], rndZero: 0.5, keys: 'square grid 2x2 pixel blocks' },
         { id: 'gridShow', label: 'Show grid', value: true, norand: true, keys: 'visible overlay' },
         { type: 'group', label: 'Stroke guide' },
         { id: 'guide', label: 'Guide', value: 'free', norand: true, options: [

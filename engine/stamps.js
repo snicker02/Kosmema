@@ -172,7 +172,7 @@ export class StrokeGen {
     if (s.grid) {
       const g = this._snap(x, y, s);
       if (!g) return;          // that cell already has a stamp from this stroke
-      x = g[0]; y = g[1]; rot += g[2];
+      x = g[0]; y = g[1]; rot += g[2]; if (g[3]) r += g[3];
     }
     const base = this._base(r, dist, s.opacity * Math.min(1, sm(s.spdAlpha)));
     const wm = sm(s.spdWidth);
@@ -376,6 +376,14 @@ export class StrokeGen {
       }
     } else {
       const ix = Math.floor(x / c), iy = Math.floor(y / c);
+      if (s.gridBig > 0 && this.rng() < s.gridBig) {   // Big blocks: a 2×2-cell block on the nearest grid corner
+        const jx = Math.round(x / c), jy = Math.round(y / c);
+        const ks = [(jx - 1) + ',' + (jy - 1), jx + ',' + (jy - 1), (jx - 1) + ',' + jy, jx + ',' + jy];
+        if (!s.onePerCell || ks.every((k) => !this.cells.has(k))) {
+          if (s.onePerCell) ks.forEach((k) => this.cells.add(k));
+          return [jx * c, jy * c, 0, c / 2];
+        }
+      }
       gx = (ix + 0.5) * c; gy = (iy + 0.5) * c; key = ix + ',' + iy;
     }
     if (s.onePerCell) {
@@ -504,7 +512,7 @@ export class StrokeGen {
 
 // the settings a stroke keeps (everything that shapes its stamps)
 export const STROKE_KEYS = [
-  'angleStep', 'fanAngle', 'fanEdge', 'streakDir', 'streakWJit', 'drip', 'dripLen', 'glow', 'glowSize', 'streakLen', 'streakCross', 'streakMode', 'radarRays', 'rayW', 'radarSnap', 'shape', 'shape2', 'shape3', 'seqMode', 'lens', 'lensAmt', 'gridType', 'gridSpokes', 'path', 'spacing', 'count', 'nest', 'twist', 'stackY', 'aspect', 'sides', 'sp',
+  'angleStep', 'fanAngle', 'fanEdge', 'gridBig', 'streakDir', 'streakWJit', 'drip', 'dripLen', 'glow', 'glowSize', 'streakLen', 'streakCross', 'streakMode', 'radarRays', 'rayW', 'radarSnap', 'shape', 'shape2', 'shape3', 'seqMode', 'lens', 'lensAmt', 'gridType', 'gridSpokes', 'path', 'spacing', 'count', 'nest', 'twist', 'stackY', 'aspect', 'sides', 'sp',
   'size', 'sizeJit', 'outline', 'stripes', 'stripeGap', 'lineW', 'fill', 'fillA', 'shade', 'metal',
   'angle', 'angleJit', 'randAngle', 'follow',
   'scatter', 'grid', 'gridSize', 'onePerCell', 'spdSize', 'spdWidth', 'spdAlpha', 'pressure', 'opacity',
