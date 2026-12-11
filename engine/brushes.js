@@ -113,6 +113,9 @@ b('Polygons', 'Cubes', { ...F, shape: 'cube', sp: 0.2, spacing: 180, size: 12 })
 b('Polygons', 'Shaded cubes', { ...F, shape: 'cubeFaces', sp: 0.5, sizeJit: 0.4, spacing: 160, size: 12 });
 b('Polygons', 'Cube rings', { shape: 'cube', sp: 0.42, count: 2, nest: 0.5, fill: true, fillA: 1, outline: 0, spacing: 150, size: 14 });
 b('Polygons', 'Cube grid', { ...F, shape: 'cube', sp: 0.12, grid: true, gridType: 'hex', gridSize: 7, size: 8.1, angle: 0 });
+b('Polygons', 'Hex trail', { shape: 'poly', sides: 6, angle: 0, outline: 2.4, spacing: 40, size: 20, sizeJit: 0.06 });
+b('Polygons', 'Double hex trail', { shape: 'poly', sides: 6, angle: 0, outline: 2.2, count: 2, nest: 0.94, spacing: 35, size: 19, sizeJit: 0.05 });
+b('Polygons', 'Hex glass', { ...F, shape: 'poly', sides: 6, angle: 0, opacity: 0.3, spacing: 40, size: 20, sizeJit: 0.06 });
 b('Polygons', 'Hexes', { ...F, shape: 'poly', sides: 6, spacing: 100 });
 b('Polygons', 'Pentagons', { shape: 'poly', sides: 5, outline: 2, randAngle: true, spacing: 110 });
 b('Polygons', 'Octagons', { shape: 'poly', sides: 8, fill: true, fillA: 0.5, outline: 1.5 });
@@ -210,7 +213,6 @@ b('Mosaic', 'Studs', { shape: 'rounded', sp: 0.2, fill: true, outline: 1, shade:
 b('Mosaic', 'Diamond grid', { ...F, shape: 'diamond', sp: 0.5, grid: true, gridSize: 3, size: 3.2 });
 b('Mosaic', 'Cross stitch', { shape: 'asterisk', sides: 2, sp: 0.25, angle: 45, grid: true, gridSize: 2, size: 2.6 });
 b('Mosaic', 'Pointillism', { ...F, size: 1.2, sizeJit: 0.3, scatter: 3, spacing: 15 });
-b('Mosaic', 'Hex glass', { ...F, shape: 'poly', sides: 6, angle: 0, grid: true, gridType: 'hexflat', gridSize: 5, size: 9.5, opacity: 0.3, scatter: 1.6, spacing: 18 });
 b('Mosaic', 'Pixel blocks', { ...F, shape: 'square', grid: true, gridSize: 4, size: 3.5, gridBig: 0.3 });
 b('Mosaic', 'Block rings', { shape: 'square', outline: 11, count: 3, nest: 0.55, opacity: 0.55, grid: true, gridSize: 6, size: 6, gridBig: 0.4 });
 b('Mosaic', 'Pixel rings', { shape: 'circle', outline: 2, grid: true, gridSize: 3, size: 3 });
