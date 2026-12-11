@@ -1,16 +1,16 @@
 // Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
 // A spiritual successor to Deco Sketch by Ben Guerrette. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { Renderer } from './engine/gl.js?v=2.5.0';
-import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=2.5.0';
-import { Photo, decodeImage } from './engine/photo.js?v=2.5.0';
-import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=2.5.0';
-import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=2.5.0';
-import { buildField, traceLines } from './engine/auto.js?v=2.5.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=2.5.0';
-import { hexRgb, rgbHex, hslRgb, clamp, mulberry32 } from './engine/util.js?v=2.5.0';
+import { Renderer } from './engine/gl.js?v=2.6.0';
+import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=2.6.0';
+import { Photo, decodeImage } from './engine/photo.js?v=2.6.0';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=2.6.0';
+import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=2.6.0';
+import { buildField, traceLines } from './engine/auto.js?v=2.6.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=2.6.0';
+import { hexRgb, rgbHex, hslRgb, clamp, mulberry32 } from './engine/util.js?v=2.6.0';
 
-const APP = 'Kosmema', VERSION = '2.5.0';
+const APP = 'Kosmema', VERSION = '2.6.0';
 const $ = (id) => document.getElementById(id);
 const gridOv = $('gridov');
 const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
@@ -1152,6 +1152,49 @@ function diceBtn(title, fn, cls) {
   b.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
   return b;
 }
+// Reset buttons: the palette header resets the whole section, each group heading resets that group (back to the app's defaults)
+const RESET_SVG = SnickerKit.icon('reset');
+function resetIds(ids, label) {
+  for (const id of ids) { const p = kit.params[id]; if (p && p.def && !p.def.run && p.def.type !== 'group') kit.set(id, p.def.value); }
+  kit.commit();
+  activeBrush = ''; if (pickerEl) for (const b of pickerEl.list.children) b.classList.remove('on');
+  kit.toast('Reset ' + label);
+}
+function resetBtn(title, fn, cls) {
+  const b = diceBtn(title, fn, cls);
+  b.classList.add('km-reset'); b.innerHTML = RESET_SVG;
+  return b;
+}
+function installResets(defs) {
+  for (const sd of defs) {
+    if (!sd.params) continue;
+    const pal = document.querySelector('.sk-pal[data-sec="' + sd.id + '"]');
+    if (!pal) continue;
+    const head = pal.querySelector('.sk-pal-head');
+    const body = document.querySelector('.sk-pal[data-sec="' + sd.id + '"] .sk-pal-body > .sk-grid, .sk-sec[data-sec="' + sd.id + '"] > .sk-grid');
+    const all = [].concat(...GROUPS[sd.id].map((g) => g.ids));
+    const title = 'Reset all of ' + sd.title;
+    const fn = () => resetIds(all, sd.title);
+    if (head) head.insertBefore(resetBtn(title, fn), head.querySelector('.sk-pin'));
+    if (body) {   // phones: the dice row at the top of the tab gets it too (sections without dice get their own row)
+      let row = body.querySelector(':scope > .km-dicerow');
+      if (!row) {
+        row = document.createElement('div'); row.className = 'km-dicerow';
+        row.append(Object.assign(document.createElement('span'), { textContent: '' }));
+        body.insertBefore(row, body.firstChild);
+      }
+      const r = resetBtn(title, fn); r.classList.add('km-reset-row');
+      row.append(r, Object.assign(document.createElement('span'), { textContent: 'Reset' }));
+    }
+    if (!body) continue;
+    for (const h of body.querySelectorAll(':scope > .sk-grp')) {
+      const g = GROUPS[sd.id].find((x) => x.label === h.textContent.trim());
+      if (!g || !g.ids.length) continue;
+      h.classList.add('km-grp');
+      h.appendChild(resetBtn('Reset ' + g.label, () => resetIds(g.ids, g.label), 'km-dice-sm'));
+    }
+  }
+}
 function installDice(defs) {
   GROUPS = groupsOf(defs);
   for (const sd of defs) {
@@ -1313,6 +1356,7 @@ kit = SnickerKit.create({
 });
 
 installDice(SECTION_DEFS);
+installResets(SECTION_DEFS);
 
 // Settings that only matter in some cases are hidden until they do: Path settings by path, swatches by color mode,
 // copy settings once there are copies, and so on. Starred copies on the view stay as they are.
