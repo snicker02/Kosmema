@@ -8,11 +8,11 @@ export const BRUSH_DEFAULTS = {
   angle: 0, angleJit: 0, randAngle: false, follow: false, scatter: 0,
   grid: false, gridSize: 4, gridType: 'square', gridSpokes: 12, onePerCell: true, gridBig: 0,
   shape2: 'off', shape3: 'off', seqMode: 'order', lens: 'off', lensAmt: 0.5, drip: 0, dripLen: 2,
-  angleStep: 0, fanAngle: 90, fanEdge: 'arc', streakDir: 'follow', streakWJit: 0, radarRays: 0.35, rayW: 3, radarSnap: 0, streakLen: 8, streakCross: 0.3, streakMode: 'lines', glow: 0, glowSize: 1.5,
+  angleStep: 0, fanAngle: 90, fanEdge: 'arc', circuitStyle: 'wire', circuitBranch: 0, streakDir: 'follow', streakWJit: 0, radarRays: 0.35, rayW: 3, radarSnap: 0, streakLen: 8, streakCross: 0.3, streakMode: 'lines', glow: 0, glowSize: 1.5,
   spdSize: 0, spdWidth: 0, spdAlpha: 0, opacity: 1, reach: 10, density: 0.3, blend: 'normal'
 };
 
-export const CATEGORIES = ['Art Deco', 'Retro', 'Lens', 'Circles', 'Blocks', 'Triangles', 'Polygons', 'Stars', 'Lines', 'Webs', 'Organic', 'Mosaic', 'Neon'];
+export const CATEGORIES = ['Art Deco', 'Retro', 'Lens', 'Circles', 'Blocks', 'Triangles', 'Polygons', 'Stars', 'Lines', 'Webs', 'Organic', 'Mosaic', 'Neon', 'Circuit'];
 
 const B = [];
 const b = (cat, name, o) => B.push({ cat, name, id: (cat + '-' + name).toLowerCase().replace(/[^a-z0-9]+/g, '-'), set: o });
@@ -232,6 +232,16 @@ b('Neon', 'Plasma', { ...F, size: 10, sizeJit: 0.5, blend: 'add', opacity: 0.08,
 b('Neon', 'Neon polyline', { shape: 'circle', outline: 2, size: 2.5, path: 'poly', lineW: 2, blend: 'add' });
 b('Neon', 'Neon squares', { shape: 'square', outline: 2, randAngle: true, sizeJit: 0.6, blend: 'add' });
 b('Neon', 'Aurora', { ...F, shape: 'dash', sp: 0.5, follow: true, angle: 90, size: 12, blend: 'add', opacity: 0.12, spacing: 8 });
+const CF = { fill: true, fillA: 1, outline: 0, path: 'circuit', sp: 0.12, aspect: 1 };
+b('Circuit', 'Schematic', { ...CF, shape: 'schematic', size: 7, spacing: 150, lineW: 2.9, circuitBranch: 0.25 });
+b('Circuit', 'Resistor chain', { ...CF, shape: 'resistor', size: 6, spacing: 130, lineW: 2.5 });
+b('Circuit', 'RC ladder', { ...CF, shape: 'resistor', shape2: 'capacitor', size: 6, spacing: 140, lineW: 2.5, circuitBranch: 0.4 });
+b('Circuit', 'Logic board', { ...CF, shape: 'chip', sides: 4, size: 9, spacing: 140, lineW: 3.8, circuitBranch: 0.5 });
+b('Circuit', 'PCB traces', { ...CF, shape: 'schematic', size: 7, spacing: 160, lineW: 2.9, circuitStyle: 'pcb', circuitBranch: 0.45 });
+b('Circuit', 'PCB chips', { ...CF, shape: 'chip', sides: 5, size: 10, spacing: 150, lineW: 4.2, circuitStyle: 'pcb', circuitBranch: 0.6 });
+b('Circuit', 'Blinkenlights', { ...CF, shape: 'led', size: 6, spacing: 140, lineW: 2.5, glow: 0.5, glowSize: 1.5, circuitBranch: 0.2 });
+b('Circuit', 'Grid circuit', { ...CF, shape: 'schematic', size: 6, spacing: 100, lineW: 2.5, grid: true, gridType: 'square', gridSize: 6, onePerCell: true, circuitBranch: 0.35 });
+b('Circuit', 'Bare wires', { ...CF, shape: 'none', spacing: 120, size: 6, lineW: 2.5, circuitStyle: 'pcb', circuitBranch: 0.5 });
 
 export const BRUSHES = B;
 

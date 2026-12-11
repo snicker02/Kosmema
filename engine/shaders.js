@@ -234,10 +234,86 @@ float sdLattice(vec2 p, float n, float k) {
   return min(max(lines, outer), abs(outer) - th);
 }
 
+// Electronic schematic symbols (ids 35-45), drawn as strokes of width 2·th. Leads run along x to ±0.97,
+// so a wire meeting x = ±1 joins the symbol (the Circuit path routes its traces there).
+float zz(vec2 p, vec2 a, vec2 b, float d) { return min(d, sdSeg(p, a, b)); }
+float sdSchem(vec2 p, float id, float n, float k) {
+  float th = 0.035 + 0.07 * k;
+  float d = 1e5;
+  vec2 L = vec2(-0.97, 0.0), R = vec2(0.97, 0.0);
+  if (id < 35.5) {          // resistor: zigzag
+    d = zz(p, L, vec2(-0.6, 0.0), d); d = zz(p, vec2(0.6, 0.0), R, d);
+    d = zz(p, vec2(-0.6, 0.0), vec2(-0.5, 0.28), d); d = zz(p, vec2(-0.5, 0.28), vec2(-0.3, -0.28), d);
+    d = zz(p, vec2(-0.3, -0.28), vec2(-0.1, 0.28), d); d = zz(p, vec2(-0.1, 0.28), vec2(0.1, -0.28), d);
+    d = zz(p, vec2(0.1, -0.28), vec2(0.3, 0.28), d); d = zz(p, vec2(0.3, 0.28), vec2(0.5, -0.28), d);
+    d = zz(p, vec2(0.5, -0.28), vec2(0.6, 0.0), d);
+  } else if (id < 36.5) {   // capacitor: two plates
+    d = zz(p, L, vec2(-0.13, 0.0), d); d = zz(p, vec2(0.13, 0.0), R, d);
+    d = zz(p, vec2(-0.13, -0.5), vec2(-0.13, 0.5), d); d = zz(p, vec2(0.13, -0.5), vec2(0.13, 0.5), d);
+  } else if (id < 37.5) {   // inductor: four humps
+    d = zz(p, L, vec2(-0.6, 0.0), d); d = zz(p, vec2(0.6, 0.0), R, d);
+    for (int i = 0; i < 4; i++) {
+      vec2 q = p - vec2(-0.45 + 0.3 * float(i), 0.0);
+      d = min(d, q.y >= 0.0 ? abs(length(q) - 0.15) : length(vec2(abs(q.x) - 0.15, q.y)));
+    }
+  } else if (id < 39.5) {   // diode, LED (diode + two light arrows)
+    d = zz(p, L, vec2(-0.3, 0.0), d); d = zz(p, vec2(0.3, 0.0), R, d);
+    d = zz(p, vec2(-0.3, -0.38), vec2(-0.3, 0.38), d); d = zz(p, vec2(-0.3, 0.38), vec2(0.3, 0.0), d);
+    d = zz(p, vec2(-0.3, -0.38), vec2(0.3, 0.0), d); d = zz(p, vec2(0.3, -0.38), vec2(0.3, 0.38), d);
+    if (id > 38.5) {
+      for (int i = 0; i < 2; i++) {
+        vec2 o = vec2(0.22 * float(i), 0.0);
+        d = zz(p, vec2(-0.05, 0.42) + o, vec2(0.2, 0.67) + o, d);
+        d = zz(p, vec2(0.2, 0.67) + o, vec2(0.06, 0.65) + o, d); d = zz(p, vec2(0.2, 0.67) + o, vec2(0.18, 0.53) + o, d);
+      }
+    }
+  } else if (id < 40.5) {   // ground
+    d = zz(p, L, vec2(0.0, 0.0), d);
+    d = zz(p, vec2(0.0, -0.55), vec2(0.0, 0.55), d); d = zz(p, vec2(0.2, -0.35), vec2(0.2, 0.35), d);
+    d = zz(p, vec2(0.4, -0.15), vec2(0.4, 0.15), d);
+  } else if (id < 41.5) {   // transistor (NPN) in its circle
+    d = abs(length(p - vec2(0.08, 0.0)) - 0.62);
+    d = zz(p, L, vec2(-0.25, 0.0), d); d = zz(p, vec2(-0.25, -0.36), vec2(-0.25, 0.36), d);
+    d = zz(p, vec2(-0.25, 0.15), vec2(0.35, 0.45), d); d = zz(p, vec2(0.35, 0.45), vec2(0.35, 0.95), d);
+    d = zz(p, vec2(-0.25, -0.15), vec2(0.45, -0.45), d); d = zz(p, vec2(0.45, -0.45), vec2(0.45, 0.0), d);
+    d = zz(p, vec2(0.45, 0.0), R, d);
+    d = zz(p, vec2(0.3, -0.38), vec2(0.12, -0.39), d); d = zz(p, vec2(0.3, -0.38), vec2(0.21, -0.24), d);
+  } else if (id < 42.5) {   // IC chip: body, notch, pins top and bottom (Sides = pins per side)
+    d = abs(sdBox(p, vec2(0.58, 0.36)));
+    vec2 q = p - vec2(-0.58, 0.0);
+    d = min(d, q.x >= 0.0 ? abs(length(q) - 0.11) : 1e5);
+    d = zz(p, L, vec2(-0.58, 0.0), d); d = zz(p, vec2(0.58, 0.0), R, d);
+    float m = clamp(floor(n + 0.5), 2.0, 6.0);
+    for (int i = 0; i < 6; i++) {
+      float fi = float(i);
+      if (fi >= m) break;
+      float x = -0.58 + 1.16 * (fi + 0.5) / m;
+      d = zz(p, vec2(x, 0.36), vec2(x, 0.62), d); d = zz(p, vec2(x, -0.36), vec2(x, -0.62), d);
+    }
+  } else if (id < 43.5) {   // op-amp
+    d = zz(p, vec2(-0.5, 0.62), vec2(-0.5, -0.62), d); d = zz(p, vec2(-0.5, 0.62), vec2(0.62, 0.0), d);
+    d = zz(p, vec2(-0.5, -0.62), vec2(0.62, 0.0), d); d = zz(p, vec2(0.62, 0.0), R, d);
+    d = zz(p, L, vec2(-0.75, 0.0), d); d = zz(p, vec2(-0.75, 0.0), vec2(-0.75, 0.3), d); d = zz(p, vec2(-0.75, 0.3), vec2(-0.5, 0.3), d);
+    d = zz(p, vec2(-0.5, -0.3), vec2(-0.75, -0.3), d); d = zz(p, vec2(-0.75, -0.3), vec2(-0.75, -0.6), d);
+    d = zz(p, vec2(-0.42, 0.3), vec2(-0.26, 0.3), d); d = zz(p, vec2(-0.34, 0.22), vec2(-0.34, 0.38), d);
+    d = zz(p, vec2(-0.42, -0.3), vec2(-0.26, -0.3), d);
+  } else if (id < 44.5) {   // battery
+    d = zz(p, L, vec2(-0.1, 0.0), d); d = zz(p, vec2(0.1, 0.0), R, d);
+    d = zz(p, vec2(-0.1, -0.5), vec2(-0.1, 0.5), d); d = zz(p, vec2(0.1, -0.25), vec2(0.1, 0.25), d);
+    d = zz(p, vec2(-0.42, 0.45), vec2(-0.26, 0.45), d); d = zz(p, vec2(-0.34, 0.37), vec2(-0.34, 0.53), d);
+  } else {                  // switch
+    d = zz(p, L, vec2(-0.41, 0.0), d); d = zz(p, vec2(0.41, 0.0), R, d);
+    d = min(d, abs(length(p - vec2(-0.35, 0.0)) - 0.06)); d = min(d, abs(length(p - vec2(0.35, 0.0)) - 0.06));
+    d = zz(p, vec2(-0.31, 0.04), vec2(0.3, 0.34), d);
+  }
+  return d - th;
+}
+
 // id: 0 circle 1 square 2 rounded 3 polygon 4 star 5 sparkle 6 diamond 7 cross 8 heart 9 dome 10 arc 11 moon
 //     12 leaf 13 flower 14 gear 15 spiral 16 dash 17 chevron 18 asterisk 19 drop 20 blob
 //     Art Deco: 21 sunburst 22 fan 23 ziggurat 24 stepped arch 25 chevron stack 26 fountain 27 bolt 28 column
 //     29 lattice 31 keystone 32 wedge 33 cube 34 cube faces; 30 segment
+//     schematic: 35 resistor 36 capacitor 37 inductor 38 diode 39 LED 40 ground 41 transistor 42 IC chip 43 op-amp 44 battery 45 switch
 float shapeSD(float id, vec2 p, float k, float n) {
   if (id < 0.5) return length(p) - 1.0;
   if (id < 1.5) return sdBox(p, vec2(0.8));
@@ -303,6 +379,7 @@ float shapeSD(float id, vec2 p, float k, float n) {
   if (id < 27.5) return sdBolt(p, k);
   if (id < 28.5) return sdColumn(p, n, k);
   if (id < 29.5) return sdLattice(p, n, k);
+  if (id > 34.5) return sdSchem(p, id, n, k);   // electronic schematic symbols
   if (id > 33.5) return sdHexPt(p);   // solid cube; its three faces are shaded in main()
   if (id > 32.5) return sdCube(p, k);
   if (id > 31.5) {   // wedge / pie slice, apex at the centre, opening upward; detail = how wide
