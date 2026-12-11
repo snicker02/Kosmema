@@ -111,6 +111,7 @@ b('Triangles', 'Kites', { shape: 'diamond', sp: 0.2, fill: true, outline: 1.5, s
 // Polygons
 b('Polygons', 'Cubes', { ...F, shape: 'cube', sp: 0.2, spacing: 180, size: 12 });
 b('Polygons', 'Shaded cubes', { ...F, shape: 'cubeFaces', sp: 0.5, sizeJit: 0.4, spacing: 160, size: 12 });
+b('Polygons', 'Cube rings', { shape: 'cube', sp: 0.42, count: 2, nest: 0.5, fill: true, fillA: 1, outline: 0, spacing: 150, size: 14 });
 b('Polygons', 'Cube grid', { ...F, shape: 'cube', sp: 0.12, grid: true, gridType: 'hex', gridSize: 7, size: 8.1, angle: 0 });
 b('Polygons', 'Hexes', { ...F, shape: 'poly', sides: 6, spacing: 100 });
 b('Polygons', 'Pentagons', { shape: 'poly', sides: 5, outline: 2, randAngle: true, spacing: 110 });
