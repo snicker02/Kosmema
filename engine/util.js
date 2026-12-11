@@ -55,7 +55,7 @@ export const SHAPES = [
   ['sunburst', 'Deco sunburst', 21], ['fan', 'Deco fan / shell', 22], ['ziggurat', 'Deco ziggurat', 23],
   ['portal', 'Deco stepped arch', 24], ['chevrons', 'Deco chevron stack', 25], ['fountain', 'Deco fountain', 26],
   ['bolt', 'Deco lightning bolt', 27], ['column', 'Deco fluted column', 28], ['lattice', 'Deco lattice', 29],
-  ['keystone', 'Deco keystone', 31], ['wedge', 'Wedge (pie slice)', 32],
+  ['keystone', 'Deco keystone', 31], ['wedge', 'Wedge (pie slice)', 32], ['cube', 'Cube (isometric lines)', 33], ['cubeFaces', 'Cube (shaded faces)', 34],
   ['none', 'None (lines only)', -1]
 ];
 export const SHAPE_ID = Object.fromEntries(SHAPES.map((s) => [s[0], s[2]]));

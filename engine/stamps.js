@@ -49,6 +49,7 @@ export class StrokeGen {
     this.first = null;
     this.vi = 0;
     this.prevAng = null;
+    this.glowR = (stroke.s.glow > 0 ? (stroke.s.glowSize || 1.5) : 0) / 100;
     this.fz = null;
     this.origin = stroke.origin ? [stroke.origin[0] * env.ax, stroke.origin[1] * env.ay] : null;
     this.cells = new Set();
@@ -162,6 +163,7 @@ export class StrokeGen {
     if (s.follow) rot += this.dir;
     if (s.randAngle) rot += R() * TAU;
     else if (s.angleJit) rot += s.angleJit * (R() * 2 - 1) * Math.PI;
+    if (s.angleStep > 0) { const st = (s.angleStep * Math.PI) / 180; rot = Math.round(rot / st) * st; }   // e.g. 60° = isometric
     if (s.scatter) {
       const a = R() * TAU, m = Math.sqrt(R()) * s.scatter * (s.size / 100);
       x += Math.cos(a) * m; y += Math.sin(a) * m;
@@ -183,6 +185,10 @@ export class StrokeGen {
       if (path === 'chain' && last) segs.push([last[0], last[1], x, y, 1]);
       else if (path === 'rays' && this.first) segs.push([this.first[0], this.first[1], x, y, 1]);
       else if (path === 'echo') { const o = this.origin || this.first; if (o) segs.push([o[0], o[1], x, y, 1]); }
+      else if (path === 'streak' && s.streakMode === 'rise') {   // needles rising straight up the canvas from the stamp
+        const sz = s.size / 100, L = sz * (s.streakLen || 8) * (0.12 + R() * R() * 0.9);
+        segs.push([x, y, x, y - L, 1, 0.4 + R() * 2.2]);
+      }
       else if (path === 'streak' && this.hasDir) {   // long lines / ladder boxes along the stroke (+ angle), sometimes across; waits for a direction
         const sz = s.size / 100, ang = this.dir + (s.angle * Math.PI) / 180;
         const one = (a0) => {
@@ -265,7 +271,12 @@ export class StrokeGen {
       sid = s.seqMode === 'random' ? this.seq[Math.floor(R() * this.seq.length)] : this.seq[this.sn % this.seq.length];
       this.sn++;
     }
-    const shapes = noShape || sid < 0 ? [] : [[x, y, r, rot, sid]];
+    let shapes = noShape || sid < 0 ? [] : [[x, y, r, rot, sid]];
+    // Rays + Wedge shape = light beams: each wedge's apex sits on the stroke's start and it reaches the stamp
+    if (path === 'rays' && sid === 32 && this.first && !noShape) {
+      const fx = this.first[0], fy = this.first[1], dl = Math.hypot(x - fx, y - fy);
+      shapes = dl > 1e-4 ? [[fx, fy, dl, Math.atan2(y - fy, x - fx) + Math.PI / 2, 32]] : [];
+    }
     this._emit(segs, shapes, base, lw, wm, out, 0);
   }
 
@@ -361,7 +372,7 @@ export class StrokeGen {
       for (const g of segs) {
         const a = tp(g[0], g[1]), b = tp(g[2], g[3]);
         const col = this._color(base, 0, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0);
-        out.segs.push({ k: 1, x: a[0], y: a[1], x2: b[0], y2: b[1], w: lw * (g[5] || 1), col, a: base.a * g[4] });
+        out.segs.push({ k: 1, x: a[0], y: a[1], x2: b[0], y2: b[1], w: lw * (g[5] || 1), col, a: base.a * g[4], glow: this.glowR });
       }
       for (const sh of shapes) {
         const x = sh[0], y = sh[1], r = sh[2], rot = sh[3], sid = sh[4] != null ? sh[4] : this.shapeId;
@@ -379,7 +390,7 @@ export class StrokeGen {
             sides: sid === 20 ? this.rng() : s.sides, sp: s.sp, asp: s.aspect,
             wl: (s.outline / 1000) * wm, fa: s.fill ? s.fillA : 0, shade: s.shade,
             stripes: Math.max(1, Math.round(s.stripes || 1)), gap: s.stripeGap || 0, metal: s.metal || 0,
-            col, a: base.a, flip: T.m
+            col, a: base.a, flip: T.m, glow: this.glowR
           });
           if (j === 0 && s.drip > 0 && !this.erase && this.rng() < s.drip) this._drip(out, c[0], c[1], rj, col, base.a);
         }
@@ -431,7 +442,7 @@ export class StrokeGen {
 
 // the settings a stroke keeps (everything that shapes its stamps)
 export const STROKE_KEYS = [
-  'drip', 'dripLen', 'streakLen', 'streakCross', 'streakMode', 'radarRays', 'rayW', 'radarSnap', 'shape', 'shape2', 'shape3', 'seqMode', 'lens', 'lensAmt', 'gridType', 'gridSpokes', 'path', 'spacing', 'count', 'nest', 'twist', 'stackY', 'aspect', 'sides', 'sp',
+  'angleStep', 'drip', 'dripLen', 'glow', 'glowSize', 'streakLen', 'streakCross', 'streakMode', 'radarRays', 'rayW', 'radarSnap', 'shape', 'shape2', 'shape3', 'seqMode', 'lens', 'lensAmt', 'gridType', 'gridSpokes', 'path', 'spacing', 'count', 'nest', 'twist', 'stackY', 'aspect', 'sides', 'sp',
   'size', 'sizeJit', 'outline', 'stripes', 'stripeGap', 'lineW', 'fill', 'fillA', 'shade', 'metal',
   'angle', 'angleJit', 'randAngle', 'follow',
   'scatter', 'grid', 'gridSize', 'onePerCell', 'spdSize', 'spdWidth', 'spdAlpha', 'pressure', 'opacity',
