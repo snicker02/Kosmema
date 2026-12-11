@@ -4,11 +4,13 @@
 // Stroke extras: origin (echo rays start there), ci (swatch index for 'next' colour), poly / closed.
 // Units: "su" = fraction of the canvas's short side; x runs 0..ax, y 0..ay.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { mulberry32, hexRgb, rgbHsl, hslRgb, clamp, SHAPE_ID } from './util.js';
+import { mulberry32, hexRgb, rgbHsl, hslRgb, clamp, SHAPE_ID, SHAPE_MIX } from './util.js';
 
 const TAU = Math.PI * 2;
 const MAX_PER_SEGMENT = 4000;
-const SCHEM_MIX = [35, 35, 35, 36, 36, 37, 38, 39, 40, 41, 42, 42, 43, 44, 45];   // Schematic (mixed): resistors, capacitors and chips most often
+const SCHEM_MIX = [35, 35, 35, 36, 36, 37, 38, 39, 40, 41, 42, 42, 43, 44, 45];   // Schematic (mixed) in drawings made before 2.9 (kept so they replay the same)
+const GATE_2IN = [55, 56, 58, 59, 60];   // logic gates whose wire goes to the upper of two inputs
+const ATOMS = [117, 117, 117, 118, 118, 119, 120, 121];
 
 function symmetry(s, ax, ay) {
   const cx = s.symCx * ax, cy = s.symCy * ay;
@@ -179,9 +181,26 @@ export class StrokeGen {
       const q = Math.PI / 2;
       rot = Math.round((this.dir + (s.angle * Math.PI) / 180) / q) * q;
     }
+    // shapes added in 2.9 pick their (mixed) member before the wiring, so wires can meet the right lead
+    const early = this.shapeId >= 47 || this.seq.some((v) => v >= 47);
+    let sidE = early ? this._pickSid() : null;
+    const bx = x, by = y;
+    let staffBar = false;
+    if (this.path === 'flow') rot = (s.angle * Math.PI) / 180;   // flowchart boxes stay upright
+    if (this.path === 'staff') {   // notes stand across the staff; the head moves up/down in half-gap steps
+      rot = this.dir + (s.angle * Math.PI) / 180;
+      this.stN = (this.stN || 0) + 1;
+      if (this.stN === 1) sidE = 96;                       // a treble clef starts each staff
+      else if ((this.stN - 1) % 5 === 0) staffBar = true;  // a bar line every four notes
+      else {
+        const step = Math.floor(R() * 9) - 4;
+        x += Math.sin(rot) * step * r * 0.25; y -= Math.cos(rot) * step * r * 0.25;
+      }
+    }
     const base = this._base(r, dist, s.opacity * Math.min(1, sm(s.spdAlpha)));
     const wm = sm(s.spdWidth);
     let dots = null;
+    const extra = [];   // more shapes from the path (atom letters, interchange rings)
     const lw = (Math.max(0, s.lineW) / 1000) * wm;
 
     // connecting lines, in base space
@@ -227,7 +246,8 @@ export class StrokeGen {
       }
       else if (path === 'circuit') {   // wires from the last part's out lead to this part's in lead (+ branches)
         const asp = s.aspect || 1, ex = Math.cos(rot) * r * asp, ey = Math.sin(rot) * r * asp;
-        const inL = [x - ex, y - ey], outL = [x + ex, y + ey], horiz = Math.abs(ex) >= Math.abs(ey);
+        const gi = sidE !== null && GATE_2IN.includes(sidE) ? 0.35 * r : 0;   // two-input gates: wire to the upper input
+        const inL = [x - ex + Math.sin(rot) * gi, y - ey - Math.cos(rot) * gi], outL = [x + ex, y + ey], horiz = Math.abs(ex) >= Math.abs(ey);
         const pcb = s.circuitStyle === 'pcb';
         if (!this.cNodes) this.cNodes = [];
         dots = [];
@@ -245,6 +265,38 @@ export class StrokeGen {
         this.cOut = outL; this.cHoriz = horiz;
         if (pcb) dots.push(inL, outL);
       }
+      else if (path === 'flow') {   // flowchart: right-angle arrows from box to box (+ branches back to earlier boxes)
+        const node = [x, y, r * (s.aspect || 1) * 0.95, r * 0.6];
+        if (!this.fNodes) this.fNodes = [];
+        if (this.fLast) this._arrow(this.fLast, node, r, segs);
+        if (s.circuitBranch > 0 && this.fNodes.length > 2 && R() < s.circuitBranch) {
+          const q = this.fNodes[Math.floor(R() * (this.fNodes.length - 1))];
+          if (Math.hypot(q[0] - x, q[1] - y) < r * 12) this._arrow(q, node, r, segs);
+        }
+        this.fNodes.push(node); this.fLast = node;
+      }
+      else if (path === 'metro') {   // subway map: lines at 0° / 45° / 90° between stations, interchange rings
+        if (last) this._route(last, [x, y], true, true, segs);
+        if (s.circuitBranch > 0 && R() < s.circuitBranch * 0.5) extra.push([x, y, r * 1.55, 0, 0]);
+      }
+      else if (path === 'stars') {   // constellation: thin lines star to star, stopping short of each star
+        const link = (a, ar, wt) => {
+          const dx = x - a[0], dy = y - a[1], L = Math.hypot(dx, dy), ga = ar * 1.5, gb = r * 1.5;
+          if (L > ga + gb) segs.push([a[0] + (dx / L) * ga, a[1] + (dy / L) * ga, x - (dx / L) * gb, y - (dy / L) * gb, wt]);
+        };
+        if (last) link(last, this.lastR || r, 1);
+        if (s.circuitBranch > 0 && this.centers.length > 3 && R() < s.circuitBranch) {
+          const k = Math.floor(R() * (this.centers.length - 2)), q = this.centers[k];
+          if (Math.hypot(q[0] - x, q[1] - y) < r * 16) link(q, r, 0.8);
+        }
+      }
+      else if (path === 'staff') {   // music: five staff lines along the stroke
+        const g = r * 0.5, ux = Math.sin(rot), uy = -Math.cos(rot), p0 = this.stPrev;
+        if (p0) for (let i = -2; i <= 2; i++) segs.push([p0[0] + p0[2] * g * i, p0[1] + p0[3] * g * i, bx + ux * g * i, by + uy * g * i, 0.7]);
+        if (staffBar) segs.push([bx + ux * g * 2, by + uy * g * 2, bx - ux * g * 2, by - uy * g * 2, 0.9]);
+        this.stPrev = [bx, by, ux, uy];
+      }
+      else if (path === 'molecule') this._molecule(x, y, r, segs, extra);
       else if (path === 'fan' && this.first) {   // radial arcs: an arc round the stroke's start, spanning Fan angle, plus its two edges
         // (Fan edge 'straight': a straight base instead of the arc, so the stroke leaves nested triangles)
         this._fanSegs(this.first[0], this.first[1], x, y, s.fanEdge === 'straight' ? 'straight' : 'arc', segs);
@@ -303,13 +355,19 @@ export class StrokeGen {
     this.centers.push([x, y]);
     if (this.centers.length > 1200) this.centers.splice(0, 400);
     if (!this.first) this.first = [x, y];
-    let sid = this.shapeId;
-    if (this.seq.length > 1) {
-      sid = s.seqMode === 'random' ? this.seq[Math.floor(R() * this.seq.length)] : this.seq[this.sn % this.seq.length];
-      this.sn++;
+    let sid;
+    if (sidE !== null) sid = sidE;
+    else {
+      sid = this.shapeId;
+      if (this.seq.length > 1) {
+        sid = s.seqMode === 'random' ? this.seq[Math.floor(R() * this.seq.length)] : this.seq[this.sn % this.seq.length];
+        this.sn++;
+      }
+      if (sid === 46) sid = SCHEM_MIX[Math.floor(R() * SCHEM_MIX.length)];   // Schematic: a random part each stamp
     }
-    if (sid === 46) sid = SCHEM_MIX[Math.floor(R() * SCHEM_MIX.length)];   // Schematic: a random part each stamp
-    let shapes = noShape || sid < 0 ? [] : [[x, y, r, rot, sid]];
+    let shapes = noShape || sid < 0 || staffBar || path === 'molecule' ? [] : [[x, y, r, rot, sid]];
+    for (const e of extra) shapes.push(e);
+    this.lastR = r;
     if (dots && dots.length) {   // junction dots (schematic) or pads (PCB) where wires meet
       const dr = Math.max(lw * 2.2, r * 0.07);
       for (const q of dots) shapes.push([q[0], q[1], dr, 0, 0]);
@@ -329,6 +387,95 @@ export class StrokeGen {
       shapes = dl > 1e-4 ? [[fx, fy, dl, Math.atan2(y - fy, x - fx) + Math.PI / 2, 32]] : [];
     }
     this._emit(segs, shapes, base, lw, wm, out, 0);
+  }
+
+  // the shape for this stamp: the Then-shape sequence, then a random member of a "mixed" shape
+  _pickSid() {
+    const s = this.s, R = this.rng;
+    let sid = this.shapeId;
+    if (this.seq.length > 1) {
+      sid = s.seqMode === 'random' ? this.seq[Math.floor(R() * this.seq.length)] : this.seq[this.sn % this.seq.length];
+      this.sn++;
+    }
+    const mix = SHAPE_MIX[sid];
+    if (mix) sid = mix[Math.floor(R() * mix.length)];
+    return sid;
+  }
+
+  // flowchart arrow from box a to box b ([x, y, half width, half height]): out of a's side, right-angle bend, into b
+  _arrow(a, b, r, segs) {
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) return;
+    let pts;
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      const sx = Math.sign(dx), st = [a[0] + sx * a[2], a[1]];
+      pts = Math.abs(dy) < b[3] * 0.7 ? [st, [b[0] - sx * b[2], a[1]]] : [st, [b[0], a[1]], [b[0], b[1] - Math.sign(dy) * b[3]]];
+    } else {
+      const sy = Math.sign(dy), st = [a[0], a[1] + sy * a[3]];
+      pts = Math.abs(dx) < b[2] * 0.7 ? [st, [a[0], b[1] - sy * b[3]]] : [st, [a[0], b[1]], [b[0] - Math.sign(dx) * b[2], b[1]]];
+    }
+    for (let i = 1; i < pts.length; i++) segs.push([pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], 1]);
+    const e = pts[pts.length - 1], f = pts[pts.length - 2], L = Math.hypot(e[0] - f[0], e[1] - f[1]);
+    if (L < 1e-6) return;
+    const ux = (e[0] - f[0]) / L, uy = (e[1] - f[1]) / L, h = r * 0.28;
+    segs.push([e[0], e[1], e[0] - ux * h - uy * h * 0.6, e[1] - uy * h + ux * h * 0.6, 1]);
+    segs.push([e[0], e[1], e[0] - ux * h + uy * h * 0.6, e[1] - uy * h - ux * h * 0.6, 1]);
+  }
+
+  // molecule: a skeletal zigzag chain on the 60° lattice that follows the pen; Branches adds benzene rings and
+  // side groups (O, N, S, H, F letters, some with a double bond)
+  _molecule(x, y, r, segs, extra) {
+    const s = this.s, R = this.rng, b = r * 1.6, D60 = Math.PI / 3;
+    const m = this.mol;
+    if (!m) { this.mol = { v: [x, y], a: null, block: null }; return; }
+    const tx = x - m.v[0], ty = y - m.v[1];
+    if (Math.hypot(tx, ty) < b * 0.6) return;
+    const ta = Math.atan2(ty, tx), diff = (a) => Math.abs(Math.atan2(Math.sin(a - ta), Math.cos(a - ta)));
+    let a2;
+    if (m.a === null) a2 = Math.PI / 6 + Math.round((ta - Math.PI / 6) / D60) * D60;
+    else {
+      const o = [m.a + D60, m.a - D60].filter((a) => m.block === null || diff(a - m.block + ta) > 0.1);
+      a2 = o.length === 1 ? o[0] : (diff(o[0]) <= diff(o[1]) ? o[0] : o[1]);
+    }
+    const v = m.v, v2 = [v[0] + Math.cos(a2) * b, v[1] + Math.sin(a2) * b];
+    segs.push([v[0], v[1], v2[0], v2[1], 1]);
+    const par = (p, q, off, sh) => {   // a second line beside p-q (double bond), shortened at both ends
+      const dx = q[0] - p[0], dy = q[1] - p[1], L = Math.hypot(dx, dy), nx = -dy / L * off, ny = dx / L * off;
+      segs.push([p[0] + nx + dx * sh, p[1] + ny + dy * sh, q[0] + nx - dx * sh, q[1] + ny - dy * sh, 1]);
+    };
+    if (R() < 0.12) par(v, v2, (R() < 0.5 ? 1 : -1) * b * 0.17, 0.15);
+    m.block = null;
+    if (s.circuitBranch > 0 && R() < s.circuitBranch) {
+      const ex = v2[0] - v[0], ey = v2[1] - v[1];
+      if (R() < 0.6) {   // benzene ring on the bond, away from the previous bond
+        const pv = m.a === null ? null : [v[0] - Math.cos(m.a) * b, v[1] - Math.sin(m.a) * b];
+        let side = pv ? -Math.sign(ex * (pv[1] - v[1]) - ey * (pv[0] - v[0])) : (R() < 0.5 ? 1 : -1);
+        if (!side) side = 1;
+        const pts = [v, v2];
+        for (let i = 2; i < 6; i++) {
+          const a = a2 + side * D60 * (i - 1), q = pts[i - 1];
+          pts.push([q[0] + Math.cos(a) * b, q[1] + Math.sin(a) * b]);
+        }
+        let cx = 0, cy = 0;
+        for (const q of pts) { cx += q[0] / 6; cy += q[1] / 6; }
+        for (let i = 1; i < 6; i++) segs.push([pts[i][0], pts[i][1], pts[(i + 1) % 6][0], pts[(i + 1) % 6][1], 1]);
+        for (const i of [1, 3, 5]) {   // alternating inner double bonds
+          const p = pts[i], q = pts[(i + 1) % 6], k = 0.22;
+          const pi = [p[0] + (cx - p[0]) * k, p[1] + (cy - p[1]) * k], qi = [q[0] + (cx - q[0]) * k, q[1] + (cy - q[1]) * k];
+          const dx = qi[0] - pi[0], dy = qi[1] - pi[1];
+          segs.push([pi[0] + dx * 0.1, pi[1] + dy * 0.1, qi[0] - dx * 0.1, qi[1] - dy * 0.1, 1]);
+        }
+      } else {   // a side group at the new atom, on the lattice line the chain won't take next
+        const sa = a2 + (R() < 0.5 ? 1 : -1) * D60, ux = Math.cos(sa), uy = Math.sin(sa);
+        const e = [v2[0] + ux * b * 0.72, v2[1] + uy * b * 0.72];
+        segs.push([v2[0], v2[1], e[0], e[1], 1]);
+        const at = ATOMS[Math.floor(R() * ATOMS.length)];
+        if (at === 117 && R() < 0.5) par(v2, e, b * 0.15, 0.05);
+        extra.push([v2[0] + ux * b * 1.2, v2[1] + uy * b * 1.2, b * 0.5, 0, at]);
+        m.block = sa;
+      }
+    }
+    m.v = v2; m.a = a2;
   }
 
   // a wire from a to b: an L (schematic, along the last part's direction first) or straight + 45° (PCB traces)

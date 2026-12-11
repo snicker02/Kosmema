@@ -1,6 +1,7 @@
 // Kosmema — GLSL (WebGL1). Every stamp is one quad; its shape is a signed distance field evaluated per pixel,
 // so edges are anti-aliased analytically and outlines are |d| bands of any width.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
+import { SYMBOLS_GLSL } from './symbols.glsl.js';
 
 export const STAMP_VS = `
 attribute vec2 a_pos;   // art pixels
@@ -309,6 +310,7 @@ float sdSchem(vec2 p, float id, float n, float k) {
   return d - th;
 }
 
+${SYMBOLS_GLSL}
 // id: 0 circle 1 square 2 rounded 3 polygon 4 star 5 sparkle 6 diamond 7 cross 8 heart 9 dome 10 arc 11 moon
 //     12 leaf 13 flower 14 gear 15 spiral 16 dash 17 chevron 18 asterisk 19 drop 20 blob
 //     Art Deco: 21 sunburst 22 fan 23 ziggurat 24 stepped arch 25 chevron stack 26 fountain 27 bolt 28 column
@@ -379,6 +381,7 @@ float shapeSD(float id, vec2 p, float k, float n) {
   if (id < 27.5) return sdBolt(p, k);
   if (id < 28.5) return sdColumn(p, n, k);
   if (id < 29.5) return sdLattice(p, n, k);
+  if (id > 46.5) return sdSym(p, id, n, k);      // more symbols (symbols.glsl.js)
   if (id > 34.5) return sdSchem(p, id, n, k);   // electronic schematic symbols
   if (id > 33.5) return sdHexPt(p);   // solid cube; its three faces are shaded in main()
   if (id > 32.5) return sdCube(p, k);
