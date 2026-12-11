@@ -348,13 +348,16 @@ export class StrokeGen {
   _snap(x, y, s) {
     const c = Math.max(0.002, s.gridSize / 100), type = s.gridType || 'square';
     let gx, gy, key, extra = 0;
-    if (type === 'hex') {
+    const flat = type === 'hexflat';   // flat-top hexes: the pointy-top lattice with x and y swapped
+    if (flat) { const t = x; x = y; y = t; }
+    if (type === 'hex' || flat) {
       const h = c * Math.sqrt(3) / 2;
       const rf = y / h, qf = x / c - rf / 2, sf = -qf - rf;
       let q = Math.round(qf), r = Math.round(rf);
       const sr = Math.round(sf), dq = Math.abs(q - qf), dr = Math.abs(r - rf), ds = Math.abs(sr - sf);
       if (dq > dr && dq > ds) q = -r - sr; else if (dr > ds) r = -q - sr;
       gx = c * (q + r / 2); gy = h * r; key = 'h' + q + ',' + r;
+      if (flat) { const t = gx; gx = gy; gy = t; }
     } else if (type === 'tri') {
       const h = c * Math.sqrt(3) / 2, j0 = Math.floor(y / h), k0 = Math.floor((2 * x) / c);
       let best = Infinity;

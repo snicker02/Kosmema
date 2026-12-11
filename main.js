@@ -539,13 +539,14 @@ function drawGridOverlay() {
   g.beginPath(); g.rect(ox, oy, aw, ah); g.clip();
   g.strokeStyle = 'rgba(255,255,255,0.17)'; g.lineWidth = Math.max(1, d * 0.8);
   g.beginPath();
-  if (type === 'hex') {
+  if (type === 'hex' || type === 'hexflat') {
+    const fl = type === 'hexflat', AW = fl ? ah : aw, AH = fl ? aw : ah;   // flat top: the same lattice with x and y swapped
     const h = (c * Math.sqrt(3)) / 2, R = c / Math.sqrt(3);
-    for (let j = -1; j <= ah / h + 1; j++) {
-      for (let q = Math.floor(-j / 2) - 1; q <= aw / c - j / 2 + 1; q++) {
-        const sx = ox + c * (q + j / 2), sy = oy + h * j;
+    for (let j = -1; j <= AH / h + 1; j++) {
+      for (let q = Math.floor(-j / 2) - 1; q <= AW / c - j / 2 + 1; q++) {
+        const u = c * (q + j / 2), v = h * j, sx = ox + (fl ? v : u), sy = oy + (fl ? u : v);
         for (let k = 0; k <= 6; k++) {
-          const a = Math.PI / 6 + (k * Math.PI) / 3, px = sx + Math.cos(a) * R, py = sy + Math.sin(a) * R;
+          const a = (fl ? 0 : Math.PI / 6) + (k * Math.PI) / 3, px = sx + Math.cos(a) * R, py = sy + Math.sin(a) * R;
           if (k) g.lineTo(px, py); else g.moveTo(px, py);
         }
       }

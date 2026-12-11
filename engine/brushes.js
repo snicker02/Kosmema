@@ -210,6 +210,7 @@ b('Mosaic', 'Studs', { shape: 'rounded', sp: 0.2, fill: true, outline: 1, shade:
 b('Mosaic', 'Diamond grid', { ...F, shape: 'diamond', sp: 0.5, grid: true, gridSize: 3, size: 3.2 });
 b('Mosaic', 'Cross stitch', { shape: 'asterisk', sides: 2, sp: 0.25, angle: 45, grid: true, gridSize: 2, size: 2.6 });
 b('Mosaic', 'Pointillism', { ...F, size: 1.2, sizeJit: 0.3, scatter: 3, spacing: 15 });
+b('Mosaic', 'Hex glass', { ...F, shape: 'poly', sides: 6, angle: 0, grid: true, gridType: 'hexflat', gridSize: 5, size: 9.5, opacity: 0.3, scatter: 1.6, spacing: 18 });
 b('Mosaic', 'Pixel blocks', { ...F, shape: 'square', grid: true, gridSize: 4, size: 3.5, gridBig: 0.3 });
 b('Mosaic', 'Block rings', { shape: 'square', outline: 11, count: 3, nest: 0.55, opacity: 0.55, grid: true, gridSize: 6, size: 6, gridBig: 0.4 });
 b('Mosaic', 'Pixel rings', { shape: 'circle', outline: 2, grid: true, gridSize: 3, size: 3 });
