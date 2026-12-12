@@ -8,11 +8,11 @@ export const BRUSH_DEFAULTS = {
   angle: 0, angleJit: 0, randAngle: false, follow: false, scatter: 0,
   grid: false, gridSize: 4, gridType: 'square', gridSpokes: 12, onePerCell: true, gridBig: 0,
   shape2: 'off', shape3: 'off', seqMode: 'order', lens: 'off', lensAmt: 0.5, drip: 0, dripLen: 2,
-  angleStep: 0, fanAngle: 90, fanEdge: 'arc', circuitStyle: 'wire', circuitBranch: 0, streakDir: 'follow', streakWJit: 0, radarRays: 0.35, rayW: 3, radarSnap: 0, streakLen: 8, streakCross: 0.3, streakMode: 'lines', glow: 0, glowSize: 1.5,
+  angleStep: 0, fanAngle: 90, fanEdge: 'arc', circuitStyle: 'wire', circuitBranch: 0, recDepth: 0, recScale: 0.8, recTurn: 20, recKids: 0, recKidDepth: 2, recKidScale: 0.42, recKidDist: 1, recKidTwist: 0, treeDepth: 6, treeAngle: 25, treeRatio: 0.72, treeJit: 0.15, streakDir: 'follow', streakWJit: 0, radarRays: 0.35, rayW: 3, radarSnap: 0, streakLen: 8, streakCross: 0.3, streakMode: 'lines', glow: 0, glowSize: 1.5,
   spdSize: 0, spdWidth: 0, spdAlpha: 0, opacity: 1, reach: 10, density: 0.3, blend: 'normal'
 };
 
-export const CATEGORIES = ['Art Deco', 'Retro', 'Lens', 'Circles', 'Blocks', 'Triangles', 'Polygons', 'Stars', 'Lines', 'Webs', 'Organic', 'Mosaic', 'Neon', 'Circuit', 'Diagrams', 'Symbols'];
+export const CATEGORIES = ['Art Deco', 'Retro', 'Lens', 'Circles', 'Blocks', 'Triangles', 'Polygons', 'Stars', 'Lines', 'Webs', 'Organic', 'Mosaic', 'Neon', 'Circuit', 'Diagrams', 'Symbols', 'Recursion'];
 
 const B = [];
 const b = (cat, name, o) => B.push({ cat, name, id: (cat + '-' + name).toLowerCase().replace(/[^a-z0-9]+/g, '-'), set: o });
@@ -267,6 +267,18 @@ b('Symbols', 'Flower of life', { ...SY, shape: 'flowerlife', sp: 0.05, size: 14,
 b('Symbols', "Metatron's cube", { ...SY, shape: 'metatron', sp: 0.04, size: 14, spacing: 160 });
 b('Symbols', 'Vesica chain', { ...SY, shape: 'vesica', sp: 0.15, size: 8, spacing: 50, follow: true });
 b('Symbols', 'Three rings', { ...SY, shape: 'rings3', sp: 0.2, size: 8, spacing: 120, randAngle: true });
+const RF = { fill: true, fillA: 1, outline: 0 };
+b('Recursion', 'Droste spiral', { ...RF, shape: 'square', size: 7, spacing: 150, recDepth: 14, recScale: 0.84, recTurn: 18 });
+b('Recursion', 'Shrinking echoes', { shape: 'circle', fill: false, outline: 2, size: 6, spacing: 120, recDepth: 8, recScale: 0.75, recTurn: 0 });
+b('Recursion', 'Snowflake', { ...RF, shape: 'circle', size: 5, spacing: 250, recKids: 6, recKidDepth: 3, recKidScale: 0.38, recKidDist: 1.05 });
+b('Recursion', 'Sierpinski', { shape: 'poly', sides: 3, angle: -90, fill: false, outline: 1.4, size: 16, spacing: 400, recKids: 3, recKidDepth: 4, recKidScale: 0.5, recKidDist: 0.333 });
+b('Recursion', 'Triangle bloom', { ...RF, shape: 'poly', sides: 3, size: 7, spacing: 300, recKids: 3, recKidDepth: 4, recKidScale: 0.5, recKidDist: 1.0 });
+b('Recursion', 'Square fractal', { shape: 'square', fill: false, outline: 1.6, size: 7, spacing: 300, recKids: 4, recKidDepth: 3, recKidScale: 0.45, recKidDist: 1.05, recKidTwist: 45 });
+b('Recursion', 'Deco burst fractal', { ...RF, shape: 'sunburst', sides: 12, size: 7, spacing: 320, recKids: 5, recKidDepth: 2, recKidScale: 0.42, recKidDist: 1.1, recKidTwist: 18, metal: 0.5 });
+b('Recursion', 'Fractal tree', { shape: 'none', path: 'tree', size: 6, spacing: 400, lineW: 3, treeDepth: 8, treeAngle: 24, treeRatio: 0.74, treeJit: 0.2 });
+b('Recursion', 'Blossom tree', { ...RF, shape: 'flower', sides: 5, path: 'tree', size: 6, spacing: 400, lineW: 2.6, treeDepth: 7, treeAngle: 28, treeRatio: 0.72, treeJit: 0.25, glow: 0.2, glowSize: 1.2 });
+b('Recursion', 'Fern fronds', { shape: 'none', path: 'tree', follow: true, angle: 90, size: 5, spacing: 160, lineW: 2, treeDepth: 6, treeAngle: 40, treeRatio: 0.62, treeJit: 0.05 });
+b('Recursion', 'Twisted tower', { shape: 'poly', sides: 6, fill: false, outline: 1.5, size: 10, spacing: 400, recDepth: 16, recScale: 0.88, recTurn: 9, count: 2, nest: 0.7, twist: 30 });
 
 export const BRUSHES = B;
 
