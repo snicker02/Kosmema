@@ -1,16 +1,16 @@
 // Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
 // A spiritual successor to Deco Sketch by Ben Guerrette. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { Renderer } from './engine/gl.js?v=3.0.0';
-import { StrokeGen, STROKE_KEYS, wallpaperLattice } from './engine/stamps.js?v=3.0.0';
-import { Photo, decodeImage } from './engine/photo.js?v=3.0.0';
-import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=3.0.0';
-import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=3.0.0';
-import { buildField, traceLines } from './engine/auto.js?v=3.0.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=3.0.0';
-import { hexRgb, rgbHex, hslRgb, clamp, mulberry32, SHAPES, SHAPE_GROUPS, WP_RECT } from './engine/util.js?v=3.0.0';
+import { Renderer } from './engine/gl.js?v=3.1.0';
+import { StrokeGen, STROKE_KEYS, wallpaperLattice } from './engine/stamps.js?v=3.1.0';
+import { Photo, decodeImage } from './engine/photo.js?v=3.1.0';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=3.1.0';
+import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=3.1.0';
+import { buildField, traceLines } from './engine/auto.js?v=3.1.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=3.1.0';
+import { hexRgb, rgbHex, hslRgb, clamp, mulberry32, SHAPES, SHAPE_GROUPS, WP_RECT } from './engine/util.js?v=3.1.0';
 
-const APP = 'Kosmema', VERSION = '3.0.0';
+const APP = 'Kosmema', VERSION = '3.1.0';
 const $ = (id) => document.getElementById(id);
 const gridOv = $('gridov');
 const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
@@ -1468,7 +1468,7 @@ installResets(SECTION_DEFS);
 
 // Settings that only matter in some cases are hidden until they do: Path settings by path, swatches by color mode,
 // copy settings once there are copies, and so on. Starred copies on the view stay as they are.
-var LINE_PATHS = ['chain', 'poly', 'rays', 'echo', 'web', 'radar', 'streak', 'fan', 'fur', 'speed', 'frame', 'circuit', 'flow', 'metro', 'stars', 'staff', 'molecule'];
+var LINE_PATHS = ['chain', 'poly', 'rays', 'echo', 'web', 'radar', 'streak', 'fan', 'fur', 'speed', 'frame', 'circuit', 'flow', 'metro', 'stars', 'staff', 'molecule', 'tree'];
 var BRANCH_PATHS = ['circuit', 'flow', 'metro', 'stars', 'molecule'];
 var SIDES_SHAPES = ['poly', 'star', 'flower', 'gear', 'asterisk', 'blob', 'sunburst', 'fan', 'ziggurat', 'portal', 'chevrons', 'fountain', 'column', 'lattice', 'chip', 'schematic'];
 var PLAIN_SHAPES = ['circle', 'square', 'poly', 'heart', 'dome', 'none'];   // no Shape detail
@@ -1487,6 +1487,10 @@ var FIELD_RULES = {
   nest: (v) => v.count > 1,
   twist: (v) => v.count > 1,
   stackY: (v) => v.count > 1,
+  // Recursion
+  recScale: (v) => v.recDepth > 0, recTurn: (v) => v.recDepth > 0,
+  recKidDepth: (v) => v.recKids > 0, recKidScale: (v) => v.recKids > 0, recKidDist: (v) => v.recKids > 0, recKidTwist: (v) => v.recKids > 0,
+  treeDepth: (v) => v.path === 'tree', treeAngle: (v) => v.path === 'tree', treeRatio: (v) => v.path === 'tree', treeJit: (v) => v.path === 'tree',
   // Path
   spacing: (v) => v.path !== 'frame',
   lineW: (v) => LINE_PATHS.includes(v.path),

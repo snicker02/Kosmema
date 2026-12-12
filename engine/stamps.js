@@ -23,10 +23,23 @@ function symmetry(s, ax, ay) {
     case 'quad': list = [T(0, false), T(0, true), T(Math.PI, true), T(Math.PI, false)]; break;
     case 'radial': list = []; for (let k = 0; k < n; k++) list.push(T(TAU * k / n, false)); break;
     case 'kaleido': list = []; for (let k = 0; k < n; k++) { list.push(T(TAU * k / n, false)); list.push(T(TAU * k / n, true)); } break;
-    case 'wallpaper': return wallpaper(s, ax, ay, cx, cy);
+    case 'wallpaper': return recursed(s, wallpaper(s, ax, ay, cx, cy));
     default: list = [T(0, false)];
   }
-  return { cx, cy, list };
+  return recursed(s, { cx, cy, list });
+}
+
+// Recursion > Shrinking copies: every symmetry copy again, smaller and turned, n times toward the centre (Droste spiral)
+function recursed(s, sym) {
+  const n = Math.max(0, Math.round(s.recDepth || 0));
+  if (!n) return sym;
+  const sc = s.recScale || 0.8, tu = ((s.recTurn || 0) * Math.PI) / 180, out = [];
+  for (let k = 0; k <= n && out.length < 12000; k++) {
+    const kk = Math.pow(sc, k), ka = k * tu, c = Math.cos(ka), si = Math.sin(ka);
+    for (const T of sym.list) out.push(Object.assign({}, T, { kk, ka, kc: c, ks: si }));
+  }
+  sym.list = out;
+  return sym;
 }
 
 // wallpaper symmetry: every point operation of the group, repeated over the lattice cells that cover the canvas
@@ -324,6 +337,20 @@ export class StrokeGen {
         this.stPrev = [bx, by, ux, uy];
       }
       else if (path === 'molecule') this._molecule(x, y, r, segs, extra);
+      else if (path === 'tree') {   // fractal tree: a trunk up the stamp's "up", splitting in two again and again
+        const depth = Math.max(1, Math.min(10, Math.round(s.treeDepth || 6))), th = ((s.treeAngle || 25) * Math.PI) / 180;
+        const ratio = s.treeRatio || 0.72, jit = s.treeJit || 0, tipR = r * Math.pow(ratio, depth) * 2.2;
+        const grow = (px, py, a, len, lvl) => {
+          const qx = px + Math.cos(a) * len, qy = py + Math.sin(a) * len;
+          segs.push([px, py, qx, qy, 1, Math.pow(0.72, lvl) * 1.6]);
+          if (lvl + 1 >= depth) { if (sidE !== -1) extra.push([qx, qy, tipR, a + Math.PI / 2, null]); return; }
+          const w1 = jit ? (R() * 2 - 1) * jit * th : 0, w2 = jit ? (R() * 2 - 1) * jit * th : 0;
+          const l1 = len * ratio * (jit ? 1 + (R() - 0.5) * jit * 0.5 : 1), l2 = len * ratio * (jit ? 1 + (R() - 0.5) * jit * 0.5 : 1);
+          grow(qx, qy, a - th + w1, l1, lvl + 1);
+          grow(qx, qy, a + th + w2, l2, lvl + 1);
+        };
+        grow(x, y, rot - Math.PI / 2, r * 2, 0);
+      }
       else if (path === 'fan' && this.first) {   // radial arcs: an arc round the stroke's start, spanning Fan angle, plus its two edges
         // (Fan edge 'straight': a straight base instead of the arc, so the stroke leaves nested triangles)
         this._fanSegs(this.first[0], this.first[1], x, y, s.fanEdge === 'straight' ? 'straight' : 'arc', segs);
@@ -392,8 +419,9 @@ export class StrokeGen {
       }
       if (sid === 46) sid = SCHEM_MIX[Math.floor(R() * SCHEM_MIX.length)];   // Schematic: a random part each stamp
     }
-    let shapes = noShape || sid < 0 || staffBar || path === 'molecule' ? [] : [[x, y, r, rot, sid]];
-    for (const e of extra) shapes.push(e);
+    let shapes = noShape || sid < 0 || staffBar || path === 'molecule' || path === 'tree' ? [] : [[x, y, r, rot, sid]];
+    for (const e of extra) if (e[4] === null) { if (sid >= 0 && !noShape) shapes.push([e[0], e[1], e[2], e[3], sid]); } else shapes.push(e);
+    if (s.recKids > 0 && shapes.length && shapes[0][4] === sid && path !== 'tree') this._children(shapes, s);
     this.lastR = r;
     if (dots && dots.length) {   // junction dots (schematic) or pads (PCB) where wires meet
       const dr = Math.max(lw * 2.2, r * 0.07);
@@ -414,6 +442,23 @@ export class StrokeGen {
       shapes = dl > 1e-4 ? [[fx, fy, dl, Math.atan2(y - fy, x - fx) + Math.PI / 2, 32]] : [];
     }
     this._emit(segs, shapes, base, lw, wm, out, 0);
+  }
+
+  // Recursion > Fractal children: copies round the shape, smaller, and copies round those (not back toward the parent)
+  _children(shapes, s) {
+    const kids = Math.round(s.recKids), depth = Math.max(1, Math.round(s.recKidDepth || 1));
+    const sc = s.recKidScale || 0.42, dist = s.recKidDist || 1, tw = ((s.recKidTwist || 0) * Math.PI) / 180;
+    const [x0, y0, r0, rot0, sid] = shapes[0];
+    const add = (x, y, r, rot, back, lvl) => {
+      for (let i = 0; i < kids && shapes.length < 700; i++) {
+        const a = rot + (TAU * i) / kids;   // the shape's own corner directions (a polygon's points)
+        if (back !== null && Math.abs(Math.atan2(Math.sin(a - back), Math.cos(a - back))) < Math.PI / kids * 0.999) continue;
+        const d = r * (1 + sc) * dist, cx = x + Math.cos(a) * d, cy = y + Math.sin(a) * d, cr = r * sc, crot = rot + tw;
+        shapes.push([cx, cy, cr, crot, sid]);
+        if (lvl < depth) add(cx, cy, cr, crot, a + Math.PI, lvl + 1);
+      }
+    };
+    add(x0, y0, r0, rot0, null, 1);
   }
 
   // the shape for this stamp: the Then-shape sequence, then a random member of a "mixed" shape
@@ -663,17 +708,18 @@ export class StrokeGen {
       }
     }
     for (const T of sym.list) {
-      const tx = T.tx || 0, ty = T.ty || 0;
+      const tx = T.tx || 0, ty = T.ty || 0, kk = T.kk || 1, ka = T.ka || 0, kc = T.kc != null ? T.kc : 1, ks = T.ks || 0;
       const tp = (px, py) => {
         let dx = px - sx0 - sym.cx;
         const dy = py - sy0 - sym.cy;
         if (T.m) dx = -dx;
-        return [sym.cx + dx * T.c - dy * T.s + tx, sym.cy + dx * T.s + dy * T.c + ty];
+        const qx = dx * T.c - dy * T.s + tx, qy = dx * T.s + dy * T.c + ty;   // the symmetry copy (relative to the centre)
+        return kk === 1 && !ka ? [sym.cx + qx, sym.cy + qy] : [sym.cx + kk * (qx * kc - qy * ks), sym.cy + kk * (qx * ks + qy * kc)];
       };
       for (const g of segs) {
         const a = tp(g[0], g[1]), b = tp(g[2], g[3]);
         const col = this._color(base, 0, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0);
-        out.segs.push({ k: 1, x: a[0], y: a[1], x2: b[0], y2: b[1], w: lw * (g[5] || 1), col, a: base.a * g[4], glow: this.glowR });
+        out.segs.push({ k: 1, x: a[0], y: a[1], x2: b[0], y2: b[1], w: lw * (g[5] || 1) * kk, col, a: base.a * g[4], glow: this.glowR * kk });
       }
       for (const sh of shapes) {
         const x = sh[0], y = sh[1], r = sh[2], rot = sh[3], sid = sh[4] != null ? sh[4] : this.shapeId;
@@ -687,13 +733,13 @@ export class StrokeGen {
           if (T.m) rj0 = -rj0;   // M·R(θ) = R(−θ)·M, and the flip supplies the M
           const col = this._color(base, j, c[0], c[1], rj);
           out.shapes.push({
-            k: 0, x: c[0], y: c[1], r: rj, rot: rj0 + T.th, id: sid,
+            k: 0, x: c[0], y: c[1], r: rj * kk, rot: rj0 + T.th + ka, id: sid,
             sides: sid === 20 ? this.rng() : s.sides, sp: sh[5] != null ? sh[5] : s.sp, asp: sh[5] != null ? 1 : s.aspect,
-            wl: (s.outline / 1000) * wm, fa: s.fill ? s.fillA : 0, shade: s.shade,
+            wl: (s.outline / 1000) * wm * kk, fa: s.fill ? s.fillA : 0, shade: s.shade,
             stripes: Math.max(1, Math.round(s.stripes || 1)), gap: s.stripeGap || 0, metal: s.metal || 0,
-            col, a: base.a, flip: T.m, glow: this.glowR
+            col, a: base.a, flip: T.m, glow: this.glowR * kk
           });
-          if (j === 0 && s.drip > 0 && !this.erase && this.rng() < s.drip) this._drip(out, c[0], c[1], rj, col, base.a);
+          if (j === 0 && s.drip > 0 && !this.erase && this.rng() < s.drip) this._drip(out, c[0], c[1], rj * kk, col, base.a);
         }
       }
     }
@@ -743,7 +789,7 @@ export class StrokeGen {
 
 // the settings a stroke keeps (everything that shapes its stamps)
 export const STROKE_KEYS = [
-  'angleStep', 'fanAngle', 'fanEdge', 'gridBig', 'circuitStyle', 'circuitBranch', 'streakDir', 'streakWJit', 'drip', 'dripLen', 'glow', 'glowSize', 'streakLen', 'streakCross', 'streakMode', 'radarRays', 'rayW', 'radarSnap', 'shape', 'shape2', 'shape3', 'seqMode', 'lens', 'lensAmt', 'gridType', 'gridSpokes', 'path', 'spacing', 'count', 'nest', 'twist', 'stackY', 'aspect', 'sides', 'sp',
+  'angleStep', 'fanAngle', 'fanEdge', 'gridBig', 'circuitStyle', 'circuitBranch', 'recDepth', 'recScale', 'recTurn', 'recKids', 'recKidDepth', 'recKidScale', 'recKidDist', 'recKidTwist', 'treeDepth', 'treeAngle', 'treeRatio', 'treeJit', 'streakDir', 'streakWJit', 'drip', 'dripLen', 'glow', 'glowSize', 'streakLen', 'streakCross', 'streakMode', 'radarRays', 'rayW', 'radarSnap', 'shape', 'shape2', 'shape3', 'seqMode', 'lens', 'lensAmt', 'gridType', 'gridSpokes', 'path', 'spacing', 'count', 'nest', 'twist', 'stackY', 'aspect', 'sides', 'sp',
   'size', 'sizeJit', 'outline', 'stripes', 'stripeGap', 'lineW', 'fill', 'fillA', 'shade', 'metal',
   'angle', 'angleJit', 'randAngle', 'follow',
   'scatter', 'grid', 'gridSize', 'onePerCell', 'spdSize', 'spdWidth', 'spdAlpha', 'pressure', 'opacity',
