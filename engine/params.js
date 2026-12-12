@@ -3,7 +3,7 @@
 // (main.js), and the palette header's dice randomizes all of the section's groups.
 // rnd: [min, max] is the range the dice use (the slider keeps its full range); rndSkip lists choices the dice avoid.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { SHAPES } from './util.js';
+import { SHAPES, WALLPAPER } from './util.js';
 import { BRUSH_DEFAULTS as D, CATEGORIES, PALETTES } from './brushes.js';
 
 export const RANDOM_SECTIONS = ['shape', 'size', 'dyn', 'color', 'sym'];   // the top-bar Random; the grid is left alone
@@ -163,7 +163,12 @@ export function sections(app) {
         { type: 'group', label: 'Symmetry' },
         { id: 'sym', label: 'Symmetry', value: 'none', wide: true, dropdown: true, options: [
           { value: 'none', label: 'None' }, { value: 'mirrorX', label: 'Mirror left / right' }, { value: 'mirrorY', label: 'Mirror top / bottom' },
-          { value: 'quad', label: 'Four-way mirror' }, { value: 'radial', label: 'Radial' }, { value: 'kaleido', label: 'Kaleidoscope' }] },
+          { value: 'quad', label: 'Four-way mirror' }, { value: 'radial', label: 'Radial' }, { value: 'kaleido', label: 'Kaleidoscope' },
+          { value: 'wallpaper', label: 'Wallpaper pattern (17 groups)' }] },
+        { id: 'wpGroup', label: 'Pattern group', value: 'p4m', wide: true, dropdown: true, options: WALLPAPER.map((w) => ({ value: w[0], label: w[1] })), keys: 'wallpaper group tile pattern p4m p6m' },
+        { id: 'wpCell', label: 'Cell size', value: 0.25, min: 0.06, max: 0.8, step: 0.005, rnd: [0.12, 0.4], keys: 'wallpaper tile repeat' },
+        { id: 'wpAspect', label: 'Cell aspect', value: 1, min: 0.4, max: 2.5, step: 0.01, rnd: [0.6, 1.6], keys: 'wallpaper rectangle' },
+        { id: 'wpFit', label: 'Fit cells to canvas (seamless tile)', value: false, wide: true, norand: true, keys: 'seamless tile repeat wallpaper' },
         { id: 'symN', label: 'Radial copies', value: 6, min: 2, max: 24, int: true, rnd: [3, 12] },
         { id: 'symCx', label: 'Center X', value: 0.5, min: 0, max: 1, step: 0.001, norand: true },
         { id: 'symCy', label: 'Center Y', value: 0.5, min: 0, max: 1, step: 0.001, norand: true },
@@ -226,7 +231,17 @@ export function sections(app) {
         { id: 'recFps', label: 'FPS', value: 30, options: [24, 30, 60] },
         { id: 'recMbps', label: 'Quality', value: 12, min: 2, max: 40, step: 1, unit: ' Mbps' },
         { id: 'recReplay', label: 'Record replay', run() { app.replay(true); } },
-        { id: 'recLive', label: 'Record live / stop', run() { app.recordLive(); } }
+        { id: 'recLive', label: 'Record live / stop', run() { app.recordLive(); } },
+        { type: 'group', label: 'Living animation' },
+        { id: 'living', label: 'Living animation', value: false, wide: true, norand: true, keys: 'animate animation spin pulse twinkle shimmer alive moving' },
+        { id: 'liveSpin', label: 'Spin', value: 30, min: -180, max: 180, step: 1, unit: '°/s', rnd: [-90, 90] },
+        { id: 'livePulse', label: 'Pulse', value: 0.15, min: 0, max: 0.6, step: 0.01, rnd: [0, 0.35] },
+        { id: 'liveTwinkle', label: 'Twinkle', value: 0, min: 0, max: 1, step: 0.01, rnd: [0, 0.7] },
+        { id: 'liveHue', label: 'Hue shimmer', value: 0, min: 0, max: 180, step: 1, unit: '°', rnd: [0, 90] },
+        { id: 'liveSpeed', label: 'Speed', value: 0.4, min: 0.05, max: 2, step: 0.01, unit: ' Hz', rnd: [0.15, 1] },
+        { id: 'liveVary', label: 'Out of step', value: 0.5, min: 0, max: 1, step: 0.01, rnd: [0, 1], keys: 'ripple random phase' },
+        { id: 'liveLoop', label: 'Loop length', value: 6, min: 2, max: 30, step: 0.5, unit: ' s', norand: true },
+        { id: 'recLoop', label: 'Record one loop', run() { app.recordLoop(); } }
       ]
     }
   ];

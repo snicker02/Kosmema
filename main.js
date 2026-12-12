@@ -1,16 +1,16 @@
 // Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
 // A spiritual successor to Deco Sketch by Ben Guerrette. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { Renderer } from './engine/gl.js?v=2.9.0';
-import { StrokeGen, STROKE_KEYS } from './engine/stamps.js?v=2.9.0';
-import { Photo, decodeImage } from './engine/photo.js?v=2.9.0';
-import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=2.9.0';
-import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=2.9.0';
-import { buildField, traceLines } from './engine/auto.js?v=2.9.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=2.9.0';
-import { hexRgb, rgbHex, hslRgb, clamp, mulberry32, SHAPES, SHAPE_GROUPS } from './engine/util.js?v=2.9.0';
+import { Renderer } from './engine/gl.js?v=3.0.0';
+import { StrokeGen, STROKE_KEYS, wallpaperLattice } from './engine/stamps.js?v=3.0.0';
+import { Photo, decodeImage } from './engine/photo.js?v=3.0.0';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=3.0.0';
+import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=3.0.0';
+import { buildField, traceLines } from './engine/auto.js?v=3.0.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=3.0.0';
+import { hexRgb, rgbHex, hslRgb, clamp, mulberry32, SHAPES, SHAPE_GROUPS, WP_RECT } from './engine/util.js?v=3.0.0';
 
-const APP = 'Kosmema', VERSION = '2.9.0';
+const APP = 'Kosmema', VERSION = '3.0.0';
 const $ = (id) => document.getElementById(id);
 const gridOv = $('gridov');
 const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
@@ -114,7 +114,7 @@ const easeOf = {
 function emitStamps(stamps, S, st) {
   if (!stamps || !stamps.length) return;
   const blend = blendOf(st), lens = lensOf(st);
-  if (!kit.get('grow') || blend === 'erase') { R.drawStamps(stamps, S, blend, null, lens); return; }
+  if (!kit.get('grow') || blend === 'erase' || livingRaf) { R.drawStamps(stamps, S, blend, null, lens); return; }
   growing.push({ stamps, S, blend, lens, t0: performance.now() });
   if (!growRaf) growRaf = requestAnimationFrame(growTick);
 }
@@ -143,6 +143,7 @@ function grownStamps(g, now) {
 
 function renderAll() {
   growing = [];
+  if (livingRaf) { requestDraw(); return; }   // the living animation redraws everything each frame
   R.clear(R.art);
   const e = env();
   for (const st of doc.strokes) R.drawStamps(new StrokeGen(st, e).all(), e.S, blendOf(st), null, lensOf(st));
@@ -584,6 +585,19 @@ function updateGuides() {
   if (sym === 'none' || !kit.get('symGuide')) { guides.innerHTML = ''; return; }
   const d = dpr(), z = view.z / d, ox = view.ox / d, oy = view.oy / d;
   const cx = ox + kit.get('symCx') * doc.W * z, cy = oy + kit.get('symCy') * doc.H * z;
+  if (sym === 'wallpaper') {   // the lattice cells
+    const e = env(), W = wallpaperLattice(kit.values, e.ax, e.ay), k = e.S * z;
+    const ax = W.a[0] * k, bx = W.b[0] * k, by = W.b[1] * k, ls = [];
+    const x0 = ox, y0 = oy, x1 = ox + doc.W * z, y1 = oy + doc.H * z, span = (x1 - x0) + (y1 - y0);
+    const nj = Math.ceil(span / by) + 2, ni = Math.ceil(span / ax) + 2;
+    if (nj * ni < 4000) {
+      for (let j = -nj; j <= nj; j++) { const px = cx + j * bx, py = cy + j * by; ls.push([px - span * 2, py, px + span * 2, py]); }
+      for (let i = -ni; i <= ni; i++) { const px = cx + i * ax; ls.push([px - (by ? bx / by : 0) * span * 2, cy - span * 2, px + (by ? bx / by : 0) * span * 2, cy + span * 2]); }
+    }
+    guides.innerHTML = `<defs><clipPath id="kmclip"><rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}"/></clipPath></defs><g clip-path="url(#kmclip)">` +
+      ls.map((l) => `<line x1="${l[0]}" y1="${l[1]}" x2="${l[2]}" y2="${l[3]}"/>`).join('') + `<circle cx="${cx}" cy="${cy}" r="4"/></g>`;
+    return;
+  }
   const L = Math.hypot(doc.W, doc.H) * z;
   const lines = [];
   const ray = (a, both) => lines.push([cx - (both ? Math.cos(a) * L : 0), cy - (both ? Math.sin(a) * L : 0), cx + Math.cos(a) * L, cy + Math.sin(a) * L]);
@@ -746,7 +760,83 @@ window.addEventListener('beforeunload', (e) => { if (dirty && doc.strokes.length
 // ───────────────────────── export ─────────────────────────
 function drawAllInto(target) {
   const e = env(target.w, target.h);
+  if (livingRaf) R.setAnim(livingParams((performance.now() - livingT0) / 1000));   // export the frame on screen
   for (const st of doc.strokes) R.drawStamps(new StrokeGen(st, e).all(), e.S, blendOf(st), target, lensOf(st));
+  R.setAnim(null);
+}
+
+// ───────────────────────── living animation ─────────────────────────
+// Every shape keeps turning and pulsing round its own centre and colors shimmer, done in the vertex shader.
+// Each frame the art layer is redrawn from the strokes, whose stamps are generated and packed into GPU buffers once.
+// Speed and spin snap to whole cycles of the Loop length, so a recorded loop joins up seamlessly.
+var livingRaf = 0, livingT0 = 0, livingN = 0;
+const liveCache = new Map();
+function livingParams(t) {
+  const L = kit.get('liveLoop');
+  const speed = Math.max(1, Math.round(kit.get('liveSpeed') * L)) / L;
+  let spin = kit.get('liveSpin');
+  if (spin) spin = ((Math.round((spin * L) / 360) || Math.sign(spin)) * 360) / L;
+  return { t: t % L, spin: (spin * Math.PI) / 180, pulse: kit.get('livePulse'), speed,
+    twinkle: kit.get('liveTwinkle'), hue: (kit.get('liveHue') * Math.PI) / 180, vary: kit.get('liveVary') };
+}
+function keptStamps(st, e) {
+  const key = e.S + ':' + doc.W + 'x' + doc.H;
+  let c = liveCache.get(st);
+  if (!c || c.key !== key) {
+    if (c) R.freePack(c.stamps);
+    const stamps = new StrokeGen(st, e).all();
+    stamps._keep = true;
+    c = { key, stamps };
+    liveCache.set(st, c);
+  }
+  return c.stamps;
+}
+function renderLiving(t) {
+  const e = env();
+  R.setAnim(livingParams(t));
+  R.clear(R.art);
+  for (const st of doc.strokes) {
+    const stamps = st.live ? new StrokeGen(st, e).all() : keptStamps(st, e);   // the stroke being drawn is still changing
+    R.drawStamps(stamps, e.S, blendOf(st), null, lensOf(st));
+  }
+  R.setAnim(null);
+  if (++livingN % 120 === 0) {   // let go of strokes that were undone or cleared
+    const keep = new Set(doc.strokes);
+    for (const [st, c] of liveCache) if (!keep.has(st)) { R.freePack(c.stamps); liveCache.delete(st); }
+  }
+}
+function livingTick(now) {
+  livingRaf = 0;
+  if (!kit.get('living') || R.lost) return;
+  livingRaf = requestAnimationFrame(livingTick);
+  if (!replaying) renderLiving((now - livingT0) / 1000);
+  drawQueued = false; drawNow();
+}
+function startLiving() {
+  if (livingRaf) return;
+  flushGrowing();
+  livingT0 = performance.now();
+  livingRaf = requestAnimationFrame(livingTick);
+}
+function stopLiving() {
+  if (livingRaf) cancelAnimationFrame(livingRaf);
+  livingRaf = 0;
+  for (const c of liveCache.values()) R.freePack(c.stamps);
+  liveCache.clear();
+  R.setAnim(null);
+  renderAll();
+}
+async function recordLoop() {
+  if (!doc.strokes.length) { kit.toast('Draw something first'); return; }
+  if (rec.active) await stopRec();
+  if (!kit.get('living')) { kit.set('living', true); kit.commit(); }
+  startLiving();
+  if (!(await startRec())) return;
+  livingT0 = performance.now();
+  liveRec = true;   // the living loop captures a frame each time it draws
+  const L = kit.get('liveLoop');
+  setTimeout(() => { if (rec.active) stopRec(); }, L * 1000);
+  kit.toast('Recording one ' + L + ' s loop');
 }
 async function renderBlob(w, h, mime, q) {
   const px = R.renderPixels(w, h, drawAllInto, compositeOpts(true));
@@ -860,7 +950,7 @@ function stopReplay() {
 const MY = 'My brushes';
 let myBrushes = (store.get('myBrushes', []) || []).filter((b) => b && b.id && b.set);
 const MY_KEYS = Object.keys(BRUSH_DEFAULTS).concat(['size', 'cmode', 'color', 's1', 's2', 's3', 's4', 's5', 'palette', 'cycle', 'grad', 'gradLen',
-  'hueJit', 'litJit', 'sample', 'sym', 'symN']);
+  'hueJit', 'litJit', 'sample', 'sym', 'symN', 'wpGroup', 'wpCell', 'wpAspect', 'wpFit']);
 const allBrushes = () => myBrushes.concat(BRUSHES);
 const getBrush = (id) => BRUSH_BY_ID[id] || myBrushes.find((b) => b.id === id);
 const pickerCats = () => [MY].concat(CATEGORIES);
@@ -1321,7 +1411,7 @@ async function autoGenerate() {
 // ───────────────────────── kit ─────────────────────────
 const appApi = {
   buildPicker, setTool, randomSwatches, openFile, removePhoto, clearDrawing, saveDrawing,
-  replay, recordLive, autoGenerate,
+  replay, recordLive, recordLoop, autoGenerate,
   chooseAutoBrushes() { kit.openSection('brushes', true); setMarkMode(true); },
   autoBrushSummary() { const [y, n] = markCounts(null); return y + ' ✓ · ' + n + ' ✕'; }
 };
@@ -1363,7 +1453,8 @@ kit = SnickerKit.create({
     else if (id === 'bg' || id === 'bg2' || id === 'bgMode' || id === 'photoA' || id === 'grain' || id === 'mottle') requestDraw();
     else if (id === 'size' || id === 'shape') updateCursor();
     else if (id === 'path') { if (v !== 'poly') endPoly(); syncPolyButtons(); }
-    else if (id === 'sym' || id === 'symN' || id === 'symCx' || id === 'symCy' || id === 'symGuide') updateGuides();
+    else if (id === 'sym' || id === 'symN' || id === 'symCx' || id === 'symCy' || id === 'symGuide' || /^wp/.test(id)) updateGuides();
+    if (id === 'living' && !loading) { if (v) startLiving(); else stopLiving(); }
     if (id === 'grid' || id === 'gridType' || id === 'gridSize' || id === 'gridSpokes' || id === 'gridShow' || id === 'symCx' || id === 'symCy') drawGridOverlay();
     if (id === 'grid' || id === 'guide') syncTopToggles();
     if (THUMB_KEYS.has(id)) { clearTimeout(thumbT); thumbT = setTimeout(queueThumbs, 250); }
@@ -1447,6 +1538,12 @@ var FIELD_RULES = {
   lensAmt: (v) => v.lens !== 'off',
   // Symmetry
   symN: (v) => v.sym === 'radial' || v.sym === 'kaleido',
+  wpGroup: (v) => v.sym === 'wallpaper',
+  wpCell: (v) => v.sym === 'wallpaper',
+  wpFit: (v) => v.sym === 'wallpaper',
+  wpAspect: (v) => v.sym === 'wallpaper' && WP_RECT.includes(v.wpGroup),
+  liveSpin: (v) => !!v.living, livePulse: (v) => !!v.living, liveTwinkle: (v) => !!v.living, liveHue: (v) => !!v.living,
+  liveSpeed: (v) => !!v.living, liveVary: (v) => !!v.living, liveLoop: (v) => !!v.living,
   symCx: (v) => v.sym !== 'none' || (v.grid && v.gridType === 'polar'),
   symCy: (v) => v.sym !== 'none' || (v.grid && v.gridType === 'polar'),
   symCenter: (v) => v.sym !== 'none' || (v.grid && v.gridType === 'polar'),
@@ -1500,6 +1597,7 @@ function syncFields() {
   });
 }
 syncFields();
+if (kit.get('living')) startLiving();
 
 for (const [id, label, tip, icon] of TOOL_DEFS) {
   const b = document.createElement('button');

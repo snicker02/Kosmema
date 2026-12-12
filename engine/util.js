@@ -102,3 +102,46 @@ export const SHAPE_MIX = {
   106: [101, 102, 102, 103, 103, 103, 104, 104, 105],
   116: [112, 112, 113, 114, 115]
 };
+
+// ───────── wallpaper groups ─────────
+// The 17 plane symmetry groups. Each is a lattice (a, b) and a list of point operations about the lattice origin:
+// p' = R(th)·M(p) + o, where M (when m) flips x. Translations by the lattice are added on top.
+export const WALLPAPER = [
+  ['p1', 'p1 — shifted copies only'], ['p2', 'p2 — half turns'], ['pm', 'pm — mirrors'], ['pg', 'pg — glides'],
+  ['cm', 'cm — mirrors, offset rows'], ['pmm', 'pmm — mirrors both ways'], ['pmg', 'pmg — mirrors + glides'],
+  ['pgg', 'pgg — glides both ways'], ['cmm', 'cmm — mirrors both ways, offset'], ['p4', 'p4 — quarter turns'],
+  ['p4m', 'p4m — quarter turns + mirrors'], ['p4g', 'p4g — quarter turns + glides'], ['p3', 'p3 — third turns'],
+  ['p3m1', 'p3m1 — third turns + mirrors'], ['p31m', 'p31m — third turns + mirrors (offset)'], ['p6', 'p6 — sixth turns'],
+  ['p6m', 'p6m — sixth turns + mirrors']
+];
+export const WP_RECT = ['p1', 'p2', 'pm', 'pg', 'cm', 'pmm', 'pmg', 'pgg', 'cmm'];   // these take a cell aspect
+export const WP_HEX = ['p3', 'p3m1', 'p31m', 'p6', 'p6m'];
+export function wallpaperOps(group, L, asp) {
+  const hex = WP_HEX.includes(group), sq = !hex && !WP_RECT.includes(group);
+  const a = [L, 0], b = hex ? [L / 2, (L * Math.sqrt(3)) / 2] : [0, L * (sq ? 1 : asp)];
+  const D = Math.PI / 180, half = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const op = (deg, m, o) => ({ th: deg * D, m, ox: o ? o[0] : 0, oy: o ? o[1] : 0 });
+  const rots = (n, m, o) => Array.from({ length: n }, (_, k) => op((360 * k) / n, m, o));
+  const centred = (list) => list.concat(list.map((p) => ({ th: p.th, m: p.m, ox: p.ox + half[0], oy: p.oy + half[1] })));
+  let ops;
+  switch (group) {
+    case 'p2': ops = rots(2, false); break;
+    case 'pm': ops = [op(0, false), op(0, true)]; break;
+    case 'pg': ops = [op(0, false), op(0, true, [0, b[1] / 2])]; break;
+    case 'cm': ops = centred([op(0, false), op(0, true)]); break;
+    case 'pmm': ops = [op(0, false), op(0, true), op(180, false), op(180, true)]; break;
+    case 'pmg': ops = [op(0, false), op(180, false), op(0, true, [L / 2, 0]), op(180, true, [L / 2, 0])]; break;
+    case 'pgg': ops = [op(0, false), op(180, false), op(0, true, half), op(180, true, half)]; break;
+    case 'cmm': ops = centred([op(0, false), op(0, true), op(180, false), op(180, true)]); break;
+    case 'p4': ops = rots(4, false); break;
+    case 'p4m': ops = rots(4, false).concat(rots(4, true)); break;
+    case 'p4g': ops = rots(4, false).concat(rots(4, true, [L / 2, L / 2])); break;
+    case 'p3': ops = rots(3, false); break;
+    case 'p3m1': ops = rots(3, false).concat(rots(3, true)); break;
+    case 'p31m': ops = rots(3, false).concat(rots(3, true).map((p) => ({ th: p.th + Math.PI, m: true, ox: 0, oy: 0 }))); break;   // R(θ+180°)·M: mirrors along the lattice vectors
+    case 'p6': ops = rots(6, false); break;
+    case 'p6m': ops = rots(6, false).concat(rots(6, true)); break;
+    default: ops = [op(0, false)];
+  }
+  return { a, b, ops, hex, sq };
+}

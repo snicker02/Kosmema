@@ -12,6 +12,10 @@ attribute vec4 a_ex;    // pixels per shape unit, outline shade, aspect, sides /
 attribute vec4 a_dec;   // pinstripe count, pinstripe gap (shape units), metal sheen, glow radius (shape units)
 attribute vec2 a_ctr;   // stamp centre in art pixels (lens stamps)
 uniform vec4 u_xf;      // clip = pos * xf.xy + xf.zw
+// living animation (all off when u_an2.w = 0): every shape spins and pulses round its own centre, colors shimmer
+uniform vec4 u_an;      // time (s), spin (rad/s), pulse amount, cycles per second
+uniform vec4 u_an2;     // twinkle, hue shimmer (radians), out of step (0 = ripple from the centre, 1 = each its own), on
+uniform vec3 u_an3;     // ripple centre (art pixels), ripple wavelength (pixels)
 varying vec2 vL;
 varying vec4 vC;
 varying vec4 vS;
@@ -19,9 +23,31 @@ varying vec4 vE;
 varying vec4 vD;
 varying vec2 vP;
 varying vec2 vQ;
+vec3 hueRot(vec3 c, float a) {
+  const vec3 k = vec3(0.57735);
+  float ca = cos(a);
+  return c * ca + cross(k, c) * sin(a) + k * dot(k, c) * (1.0 - ca);
+}
 void main() {
-  vL = a_loc; vC = a_col; vS = a_shp; vE = a_ex; vD = a_dec; vP = a_pos; vQ = a_ctr;
-  gl_Position = vec4(a_pos * u_xf.xy + u_xf.zw, 0.0, 1.0);
+  vL = a_loc; vC = a_col; vS = a_shp; vE = a_ex; vD = a_dec; vQ = a_ctr;
+  vec2 pos = a_pos;
+  if (u_an2.w > 0.5) {
+    float h = fract(sin(dot(a_ctr, vec2(12.9898, 78.233))) * 43758.5453);
+    float ph = mix(-length(a_ctr - u_an3.xy) / u_an3.z * 6.2831853, h * 6.2831853, u_an2.z);
+    float tt = u_an.x * u_an.w * 6.2831853;
+    float w = sin(tt + ph), w2 = sin(tt * 1.37 + h * 40.0);
+    float isSh = abs(a_shp.x - 30.0) < 0.5 ? 0.0 : 1.0;          // lines don't spin or pulse
+    float dir = a_ex.x < 0.0 ? -1.0 : 1.0;                         // mirrored copies turn the other way
+    if (u_an2.z > 0.5 && h < 0.5) dir = -dir;
+    float ang = isSh * u_an.y * u_an.x * dir, sc = 1.0 + isSh * u_an.z * w;
+    vec2 d = (a_pos - a_ctr) * sc;
+    float c = cos(ang), s = sin(ang);
+    pos = a_ctr + vec2(c * d.x - s * d.y, s * d.x + c * d.y);
+    vC.rgb = clamp(hueRot(a_col.rgb, u_an2.y * w), 0.0, 1.0);
+    vC.a = a_col.a * (1.0 - u_an2.x * (0.5 + 0.5 * w2));
+  }
+  vP = pos;
+  gl_Position = vec4(pos * u_xf.xy + u_xf.zw, 0.0, 1.0);
 }`;
 
 export const STAMP_FS = `
@@ -400,7 +426,7 @@ float shapeSD(float id, vec2 p, float k, float n) {
 }
 
 void main() {
-  float px = vE.x * u_pxs;
+  float px = abs(vE.x) * u_pxs;
   float id = vS.x, wl = vS.y, fa = vS.z, k = vS.w;
   float asp = vE.z;
   vec2 p = vL;
@@ -430,7 +456,7 @@ void main() {
   bool lensOn = u_lens > 0.5 && (id < 29.5 || id > 30.5);
   if (lensOn) {   // lens stamp: the fill shows the photo, transformed around the stamp's centre (Fragment-style prisms)
     vec2 d = vP - vQ;
-    float rpx = max(vE.x, 1.0), amt = u_lensAmt;
+    float rpx = max(abs(vE.x), 1.0), amt = u_lensAmt;
     vec2 sp = vP;
     if (u_lens < 1.5) sp = vQ + d / (1.0 + 3.0 * amt);
     else if (u_lens < 2.5) sp = vP + vec2(0.766, -0.643) * amt * rpx * 1.6;

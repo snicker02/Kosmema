@@ -4,7 +4,7 @@
 // Stroke extras: origin (echo rays start there), ci (swatch index for 'next' colour), poly / closed.
 // Units: "su" = fraction of the canvas's short side; x runs 0..ax, y 0..ay.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { mulberry32, hexRgb, rgbHsl, hslRgb, clamp, SHAPE_ID, SHAPE_MIX } from './util.js';
+import { mulberry32, hexRgb, rgbHsl, hslRgb, clamp, SHAPE_ID, SHAPE_MIX, wallpaperOps, WP_RECT } from './util.js';
 
 const TAU = Math.PI * 2;
 const MAX_PER_SEGMENT = 4000;
@@ -23,9 +23,36 @@ function symmetry(s, ax, ay) {
     case 'quad': list = [T(0, false), T(0, true), T(Math.PI, true), T(Math.PI, false)]; break;
     case 'radial': list = []; for (let k = 0; k < n; k++) list.push(T(TAU * k / n, false)); break;
     case 'kaleido': list = []; for (let k = 0; k < n; k++) { list.push(T(TAU * k / n, false)); list.push(T(TAU * k / n, true)); } break;
+    case 'wallpaper': return wallpaper(s, ax, ay, cx, cy);
     default: list = [T(0, false)];
   }
   return { cx, cy, list };
+}
+
+// wallpaper symmetry: every point operation of the group, repeated over the lattice cells that cover the canvas
+// (2 cells of margin, since a turned copy can land a cell away). Fit cells: whole cells across the canvas = seamless tile.
+export function wallpaperLattice(s, ax, ay) {
+  let L = Math.max(0.02, s.wpCell || 0.25), asp = s.wpAspect || 1;
+  const g = s.wpGroup || 'p4m';
+  if (s.wpFit) {
+    L = ax / Math.max(1, Math.round(ax / L));
+    if (WP_RECT.includes(g)) asp = ay / Math.max(1, Math.round(ay / (L * asp))) / L;
+  }
+  return wallpaperOps(g, L, asp);
+}
+function wallpaper(s, ax, ay, cx, cy) {
+  const W = wallpaperLattice(s, ax, ay), a = W.a, b = W.b;
+  const list = [];
+  const j0 = Math.floor(-cy / b[1]) - 2, j1 = Math.ceil((ay - cy) / b[1]) + 2;
+  for (let j = j0; j <= j1; j++) {
+    const i0 = Math.floor((-cx - j * b[0]) / a[0]) - 2, i1 = Math.ceil((ax - cx - j * b[0]) / a[0]) + 2;
+    for (let i = i0; i <= i1; i++) {
+      const tx = i * a[0] + j * b[0], ty = j * b[1];
+      for (const o of W.ops) list.push({ c: Math.cos(o.th), s: Math.sin(o.th), th: o.th, m: o.m, tx: tx + o.ox, ty: ty + o.oy });
+      if (list.length > 9000) break;
+    }
+  }
+  return { cx, cy, list, wall: W };
 }
 
 // rectangle outline with two-step (setback) corners, as a closed list of points
@@ -627,12 +654,21 @@ export class StrokeGen {
     const s = this.s, sym = this.sym;
     const n = copiesOverride || Math.max(1, Math.round(s.count));
     const lift = s.stackY || 0;
+    let sx0 = 0, sy0 = 0;
+    if (sym.wall) {   // wallpaper: bring this batch into the lattice cell at the origin first (one shift for all its points)
+      const an = shapes.length ? shapes[0] : segs.length ? segs[0] : null;
+      if (an) {
+        const W = sym.wall, ry = an[1] - sym.cy, v = Math.floor(ry / W.b[1]), u = Math.floor((an[0] - sym.cx - (ry / W.b[1]) * W.b[0]) / W.a[0]);
+        sx0 = u * W.a[0] + v * W.b[0]; sy0 = v * W.b[1];
+      }
+    }
     for (const T of sym.list) {
+      const tx = T.tx || 0, ty = T.ty || 0;
       const tp = (px, py) => {
-        let dx = px - sym.cx;
-        const dy = py - sym.cy;
+        let dx = px - sx0 - sym.cx;
+        const dy = py - sy0 - sym.cy;
         if (T.m) dx = -dx;
-        return [sym.cx + dx * T.c - dy * T.s, sym.cy + dx * T.s + dy * T.c];
+        return [sym.cx + dx * T.c - dy * T.s + tx, sym.cy + dx * T.s + dy * T.c + ty];
       };
       for (const g of segs) {
         const a = tp(g[0], g[1]), b = tp(g[2], g[3]);
@@ -712,5 +748,5 @@ export const STROKE_KEYS = [
   'angle', 'angleJit', 'randAngle', 'follow',
   'scatter', 'grid', 'gridSize', 'onePerCell', 'spdSize', 'spdWidth', 'spdAlpha', 'pressure', 'opacity',
   'reach', 'density', 'blend', 'cmode', 'color', 's1', 's2', 's3', 's4', 's5', 'cycle', 'grad', 'gradLen',
-  'hueJit', 'litJit', 'sample', 'sym', 'symN', 'symCx', 'symCy'
+  'hueJit', 'litJit', 'sample', 'sym', 'symN', 'symCx', 'symCy', 'wpGroup', 'wpCell', 'wpAspect', 'wpFit'
 ];

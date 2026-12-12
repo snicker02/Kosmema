@@ -37,6 +37,8 @@ export class Renderer {
     this.view = program(gl, VIEW_VS, VIEW_FS);
     this.blendP = program(gl, VIEW_VS, BLEND_FS);
     this.scratch = null;   // { top, base } at the size of the last target blended into
+    this.anim = null;
+    this.packs = new Set();
     this.attr = ['a_pos', 'a_loc', 'a_col', 'a_shp', 'a_ex', 'a_dec', 'a_ctr'].map((n) => gl.getAttribLocation(this.stamp.p, n));
     this.sizes = [2, 2, 4, 4, 4, 4, 2];
     this.quad = gl.createBuffer();
@@ -149,7 +151,7 @@ export class Renderer {
         cx = st.x; cy = st.y; rot = st.rot; unit = st.r; flip = st.flip;
         const ow = st.wl / 2;
         hx = st.r * st.asp * 1.2 + ow + pad + gr; hy = st.r * 1.2 + ow + pad + gr;
-        sh = [st.id, st.wl / st.r, st.fa, st.sp]; ex = [st.r * S, st.shade, st.asp, st.sides];
+        sh = [st.id, st.wl / st.r, st.fa, st.sp]; ex = [st.r * S * (flip ? -1 : 1), st.shade, st.asp, st.sides];   // sign = mirrored copy
         dc = [st.stripes || 1, ((st.wl || 0) / st.r) * (1 + (st.gap || 0)), st.metal || 0, gr / st.r];
       }
       const c = Math.cos(rot), s = Math.sin(rot), lx = hx / unit, ly = hy / unit, fx = flip ? -1 : 1;
@@ -177,27 +179,60 @@ export class Renderer {
     gl.uniform4fv(P.u.u_pm, (lens && lens.pm) || [1, 1, 0, 0]);
     gl.uniform2f(P.u.u_tres, tres[0], tres[1]);
     gl.uniform1i(P.u.u_photo, 1);
+    const an = this.anim;
+    gl.uniform4f(P.u.u_an, an ? an.t : 0, an ? an.spin : 0, an ? an.pulse : 0, an ? an.speed : 0);
+    gl.uniform4f(P.u.u_an2, an ? an.twinkle : 0, an ? an.hue : 0, an ? an.vary : 0, an ? 1 : 0);
+    gl.uniform3f(P.u.u_an3, tres[0] / 2, tres[1] / 2, Math.max(tres[0], tres[1]) * 0.45);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.photoTex); gl.activeTexture(gl.TEXTURE0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo);
-    let off = 0;
-    for (let k = 0; k < 7; k++) {
-      gl.enableVertexAttribArray(this.attr[k]);
-    }
-    let from = 0;
-    while (from < stamps.length) {
-      const { q, next } = this._fill(stamps, from, S);
-      from = next;
-      if (!q) continue;
-      gl.bufferData(gl.ARRAY_BUFFER, this.verts.subarray(0, q * 4 * FPV), gl.STREAM_DRAW);
-      off = 0;
+    for (let k = 0; k < 7; k++) gl.enableVertexAttribArray(this.attr[k]);
+    const bindAttrs = () => {
+      let off = 0;
       for (let k = 0; k < 7; k++) {
         gl.vertexAttribPointer(this.attr[k], this.sizes[k], gl.FLOAT, false, FPV * 4, off * 4);
         off += this.sizes[k];
       }
-      gl.drawElements(gl.TRIANGLES, q * 6, gl.UNSIGNED_SHORT, 0);
+    };
+    // a kept list (living animation redraws it every frame) is packed once into its own GPU buffers
+    const pk = stamps._keep ? stamps._pk : null;
+    if (pk && pk.S === S) {
+      for (const c of pk.chunks) { gl.bindBuffer(gl.ARRAY_BUFFER, c.buf); bindAttrs(); gl.drawElements(gl.TRIANGLES, c.q * 6, gl.UNSIGNED_SHORT, 0); }
+    } else {
+      if (stamps._keep) { if (stamps._pk) this.freePack(stamps); stamps._pk = { S, chunks: [] }; this.packs.add(stamps._pk); }
+      let from = 0;
+      while (from < stamps.length) {
+        const { q, next } = this._fill(stamps, from, S);
+        from = next;
+        if (!q) continue;
+        const data = this.verts.subarray(0, q * 4 * FPV);
+        if (stamps._keep) {
+          const buf = gl.createBuffer();
+          gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+          gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+          stamps._pk.chunks.push({ buf, q });
+        } else {
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+          gl.bufferData(gl.ARRAY_BUFFER, data, gl.STREAM_DRAW);
+        }
+        bindAttrs();
+        gl.drawElements(gl.TRIANGLES, q * 6, gl.UNSIGNED_SHORT, 0);
+      }
     }
     for (let k = 0; k < 7; k++) gl.disableVertexAttribArray(this.attr[k]);
+  }
+
+  // living animation: uniforms for every stamp drawn until setAnim(null)
+  setAnim(a) { this.anim = a || null; }
+  freePack(stamps) {
+    const pk = stamps && stamps._pk;
+    if (!pk) return;
+    for (const c of pk.chunks) this.gl.deleteBuffer(c.buf);
+    this.packs.delete(pk);
+    stamps._pk = null;
+  }
+  freeAllPacks() {
+    for (const pk of this.packs) for (const c of pk.chunks) this.gl.deleteBuffer(c.buf);
+    this.packs.clear();
   }
 
   // draw into a target (default: the art layer); S = pixels per su of that target
@@ -222,6 +257,7 @@ export class Renderer {
       sc = this.scratch = { top: this.makeTarget(t.w, t.h), base: this.makeTarget(t.w, t.h) };
     }
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const grow = this.anim ? 1 + this.anim.pulse : 1;   // living animation: pulsing shapes reach further
     for (const st of stamps) {
       const g = st.glow || 0;
       if (st.k === 1) {
@@ -229,7 +265,7 @@ export class Renderer {
         x0 = Math.min(x0, st.x - m, st.x2 - m); x1 = Math.max(x1, st.x + m, st.x2 + m);
         y0 = Math.min(y0, st.y - m, st.y2 - m); y1 = Math.max(y1, st.y + m, st.y2 + m);
       } else {
-        const m = Math.hypot(st.r * (st.asp || 1) * 1.2, st.r * 1.2) + (st.wl || 0) + g;
+        const m = (Math.hypot(st.r * (st.asp || 1) * 1.2, st.r * 1.2) + (st.wl || 0) + g) * grow;
         x0 = Math.min(x0, st.x - m); x1 = Math.max(x1, st.x + m); y0 = Math.min(y0, st.y - m); y1 = Math.max(y1, st.y + m);
       }
     }
