@@ -39,6 +39,17 @@ export function sections(app) {
         { id: 'recKidScale', label: 'Child size', value: D.recKidScale, min: 0.15, max: 0.8, step: 0.01, rnd: [0.3, 0.55] },
         { id: 'recKidDist', label: 'Child distance', value: D.recKidDist, min: 0.3, max: 2.5, step: 0.01, rnd: [0.8, 1.4] },
         { id: 'recKidTwist', label: 'Child twist', value: D.recKidTwist, min: -180, max: 180, step: 0.5, unit: '°', rnd: [-45, 45] },
+        { type: 'group', label: 'Depth (3D)' },
+        { id: 'depthMode', label: 'Height', value: D.depthMode, options: [{ value: 'flat', label: 'Flat on the layer' }, { value: 'rise', label: 'Rises along the stroke' },
+          { value: 'wave', label: 'Waves up and down' }, { value: 'scatter', label: 'Scattered in depth' }], keys: '3d depth height rise wave' },
+        { id: 'depthHeight', label: 'Height', value: D.depthHeight, min: 0, max: 1, step: 0.005, rnd: [0.05, 0.4], keys: '3d depth extrude' },
+        { id: 'depthSlices', label: 'Extrude slices', value: D.depthSlices, min: 1, max: 60, int: true, rnd: [1, 24], rndZero: 0.6, keys: '3d extrude column tower solid' },
+        { id: 'depthShrink', label: 'Top size', value: D.depthShrink, min: 0, max: 2, step: 0.01, rnd: [0.2, 1.2], keys: 'cone pyramid taper' },
+        { id: 'depthTwist', label: 'Extrude twist', value: D.depthTwist, min: -360, max: 360, step: 1, unit: '°', rnd: [-120, 120] },
+        { id: 'depthShade', label: 'Side shading', value: D.depthShade, min: 0, max: 1, step: 0.01, rnd: [0, 0.6] },
+        { id: 'depthWaves', label: 'Waves', value: D.depthWaves, min: 0.5, max: 12, step: 0.5, rnd: [1, 6] },
+        { id: 'depthJit', label: 'Height variety', value: D.depthJit, min: 0, max: 1, step: 0.01, rnd: [0, 0.8] },
+        { id: 'upright', label: 'Stand up off the layer', value: D.upright, wide: true, keys: '3d upright standing billboard card' },
         { type: 'group', label: 'Path' },
         { id: 'path', label: 'Path', value: D.path, wide: true, dropdown: true, rndSkip: ['poly', 'frame'], options: [
           { value: 'stamp', label: 'Stamps' }, { value: 'chain', label: 'Chain (connect stamps)' },
@@ -233,7 +244,9 @@ export function sections(app) {
         { id: 'd3Fog', label: 'Depth fade', value: 0.35, min: 0, max: 1, step: 0.01, rnd: [0, 0.6], keys: 'fog haze' },
         { id: 'd3Sway', label: 'Sway', value: 0, min: 0, max: 45, step: 0.5, unit: '°', rnd: [0, 20], keys: 'rock wobble orbit animate' },
         { id: 'd3SwaySpeed', label: 'Sway speed', value: 0.15, min: 0.02, max: 1, step: 0.01, unit: ' Hz' },
-        { id: 'd3Reset', label: 'Reset 3D view', run() { app.reset3d(); } }
+        { id: 'd3Reset', label: 'Reset 3D view', run() { app.reset3d(); } },
+        { id: 'd2Depth', label: '2D depth look', value: 0.6, min: 0, max: 1.5, step: 0.01, norand: true, keys: '3d extrude oblique flat view' },
+        { id: 'd2Angle', label: '2D depth angle', value: 60, min: 0, max: 360, step: 1, unit: '°', norand: true }
       ]
     },
     {

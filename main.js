@@ -1,16 +1,16 @@
 // Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
 // A spiritual successor to Deco Sketch by Ben Guerrette. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { Renderer } from './engine/gl.js?v=3.3.0';
-import { StrokeGen, STROKE_KEYS, wallpaperLattice } from './engine/stamps.js?v=3.3.0';
-import { Photo, decodeImage } from './engine/photo.js?v=3.3.0';
-import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=3.3.0';
-import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=3.3.0';
-import { buildField, traceLines } from './engine/auto.js?v=3.3.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=3.3.0';
-import { hexRgb, rgbHex, hslRgb, clamp, mulberry32, SHAPES, SHAPE_GROUPS, WP_RECT } from './engine/util.js?v=3.3.0';
+import { Renderer } from './engine/gl.js?v=3.4.0';
+import { StrokeGen, STROKE_KEYS, wallpaperLattice } from './engine/stamps.js?v=3.4.0';
+import { Photo, decodeImage } from './engine/photo.js?v=3.4.0';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=3.4.0';
+import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=3.4.0';
+import { buildField, traceLines } from './engine/auto.js?v=3.4.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=3.4.0';
+import { hexRgb, rgbHex, hslRgb, clamp, mulberry32, SHAPES, SHAPE_GROUPS, WP_RECT } from './engine/util.js?v=3.4.0';
 
-const APP = 'Kosmema', VERSION = '3.3.0';
+const APP = 'Kosmema', VERSION = '3.4.0';
 const $ = (id) => document.getElementById(id);
 const gridOv = $('gridov');
 const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
@@ -911,7 +911,7 @@ function layersIn3D() {   // visible layers, plus the one being drawn on (so it 
 function refreshLayers(used) {   // (re)draw a layer texture when its strokes changed
   const groups = new Map();
   for (const n of used) groups.set(n, []);
-  for (const st of doc.strokes) { const g = groups.get(layerOf(st)); if (g) g.push(st); }
+  for (const st of doc.strokes) { const g = groups.get(layerOf(st)); if (g && !is3D(st)) g.push(st); }   // 3D strokes are drawn in perspective instead
   for (const [n, t] of L3.tex) if (!groups.has(n)) { R.freeTarget(t); L3.tex.delete(n); L3.sig.delete(n); }
   const [w, h] = layerSize();
   for (const n of used) {
@@ -958,7 +958,7 @@ function cam3d(w, h, flip) {
     const L = lyOf(n), z0 = -(used.length - 1 - i) * gap;
     layerZ.set(n, z0);
     for (let k = Math.round(L.lyRepeat); k >= 0; k--) {
-      planes.push({ n, z: z0 - k * L.lyDepth, scale: Math.pow(L.lyScale, k), rot: k * L.lyTwist * D, a: Math.pow(1 - L.lyFade, k) });
+      planes.push({ n, k, z: z0 - k * L.lyDepth, scale: Math.pow(L.lyScale, k), rot: k * L.lyTwist * D, a: Math.pow(1 - L.lyFade, k) });
     }
   });
   let z0 = Infinity, z1 = -Infinity;
@@ -975,9 +975,36 @@ function draw3D(target, w, h, forExport) {
   R.composite(target, w, h, o);
   const C = cam3d(w, h, !!target);
   refreshLayers(C.used);
-  const planes = C.planes.filter((q) => L3.tex.has(q.n)).map((q) => Object.assign(q, { tex: L3.tex.get(q.n).tex }));
-  if (planes.length) R.drawPlanes(target, w, h, planes, { mvp: C.mvp, half: [C.hx, C.hy], fog: hexRgb(kit.get('bg')) });
+  const po = { mvp: C.mvp, half: [C.hx, C.hy], fog: hexRgb(kit.get('bg')) };
+  for (const q of C.planes) {   // far to near; a layer's 3D strokes go in right after its own plane
+    if (L3.tex.has(q.n)) R.drawPlanes(target, w, h, [Object.assign(q, { tex: L3.tex.get(q.n).tex })], po);
+    if (q.k === 0) draw3DStrokes(q.n, C, target, w, h);
+  }
   if (!target) planeOutline(C);
+}
+// strokes with Depth: their stamps placed in perspective on the layer's plane, sorted far to near
+function is3D(st) { const s = st.s; return (s.depthMode && s.depthMode !== 'flat') || s.depthSlices > 1 || !!s.upright; }
+const d3Cache = new Map();
+function draw3DStrokes(n, C, target, w, h) {
+  const list = doc.strokes.filter((st) => layerOf(st) === n && is3D(st));
+  if (!list.length) return;
+  const e = env(), all = [];
+  for (const st of list) {
+    let c = d3Cache.get(st);
+    if (st.live || !c || c.S !== e.S || c.n !== st.pts.length) { c = { S: e.S, n: st.pts.length, stamps: new StrokeGen(st, e).all() }; if (!st.live) d3Cache.set(st, c); }
+    for (const x of c.stamps) all.push(x);
+  }
+  const m = C.mvp, aw = R.art.w, ah = R.art.h, z0 = C.layerZ.get(n) || 0, wpp = (2 * C.hx) / aw, S = e.S;
+  const depth = (st) => {
+    const x = st.k === 1 ? (st.x + st.x2) / 2 : st.x, y = st.k === 1 ? (st.y + st.y2) / 2 : st.y;
+    const X = ((x * S) / aw * 2 - 1) * C.hx, Y = (1 - ((y * S) / ah) * 2) * C.hy, Z = z0 + (st.z || 0) * S * wpp;
+    return m[3] * X + m[7] * Y + m[11] * Z + m[15];
+  };
+  const keyed = all.map((st, i) => [depth(st), i, st]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).map((a) => a[2]);
+  if (livingRaf) R.setAnim(livingParams((performance.now() - livingT0) / 1000));
+  R.drawStamps3D(keyed, S, 'normal', target, w, h, { mvp: m, hx: C.hx, hy: C.hy, z: z0, wpp }, null, [aw, ah]);
+  R.setAnim(null);
+  if (d3Cache.size > doc.strokes.length + 50) { const keep = new Set(doc.strokes); for (const k of d3Cache.keys()) if (!keep.has(k)) d3Cache.delete(k); }
 }
 // the plane of the layer being drawn on, as a homography: (u, v, 1) in [-1, 1]² → clip (x, y, w)
 function layerH(C) {
@@ -1008,6 +1035,10 @@ function planeOutline(C) {   // a dashed frame round the layer you draw on
     pts.push((((x / w + 1) / 2) * cv.width) / d + ',' + (((1 - y / w) / 2) * cv.height) / d);
   }
   plane3d.innerHTML = '<polygon points="' + pts.join(' ') + '"/>';
+}
+function setOblique() {   // 2D: height drawn as an offset up and to the side (the "2D depth look")
+  const a = (kit.get('d2Angle') * Math.PI) / 180, k = kit.get('d2Depth');
+  R.obl = [Math.cos(a) * k, -Math.sin(a) * k];
 }
 function reset3d() {
   for (const k of ['d3Yaw', 'd3Pitch', 'd3Fov', 'd3Zoom']) { const p = kit.params[k]; if (p && p.def) kit.set(k, p.def.value); }
@@ -1637,6 +1668,7 @@ kit = SnickerKit.create({
     }
     if (id === 'view3d') { document.body.classList.toggle('km-3d', !!v); L3.all = true; updateGuides(); hideHint(); if (v) kit.toast('3D view: draw on the dashed layer; turn the view with the hand tool, right-drag, Space-drag or two fingers'); else plane3d.innerHTML = ''; }
     if (/^(d3|ly)/.test(id) || id === 'view3d') requestDraw();
+    if (id === 'd2Depth' || id === 'd2Angle') { setOblique(); renderAll(); }
     if (id === 'grid' || id === 'gridType' || id === 'gridSize' || id === 'gridSpokes' || id === 'gridShow' || id === 'symCx' || id === 'symCy') drawGridOverlay();
     if (id === 'grid' || id === 'guide') syncTopToggles();
     if (THUMB_KEYS.has(id)) { clearTimeout(thumbT); thumbT = setTimeout(queueThumbs, 250); }
@@ -1730,6 +1762,8 @@ var FIELD_RULES = {
   wpAspect: (v) => v.sym === 'wallpaper' && WP_RECT.includes(v.wpGroup),
   liveSpin: (v) => !!v.living, livePulse: (v) => !!v.living, liveTwinkle: (v) => !!v.living, liveHue: (v) => !!v.living,
   liveSpeed: (v) => !!v.living, liveVary: (v) => !!v.living, liveLoop: (v) => !!v.living,
+  depthHeight: (v) => v.depthMode !== 'flat' || v.depthSlices > 1, depthShrink: (v) => v.depthSlices > 1, depthTwist: (v) => v.depthSlices > 1,
+  depthShade: (v) => v.depthSlices > 1, depthWaves: (v) => v.depthMode === 'wave', depthJit: (v) => v.depthSlices > 1 || v.depthMode === 'scatter',
   lyDepth: (v) => v.lyRepeat > 0, lyScale: (v) => v.lyRepeat > 0, lyTwist: (v) => v.lyRepeat > 0, lyFade: (v) => v.lyRepeat > 0,
   d3Gap: (v) => !!v.view3d, d3Yaw: (v) => !!v.view3d, d3Pitch: (v) => !!v.view3d, d3Fov: (v) => !!v.view3d, d3Zoom: (v) => !!v.view3d,
   d3Fog: (v) => !!v.view3d, d3Sway: (v) => !!v.view3d, d3SwaySpeed: (v) => !!v.view3d && v.d3Sway > 0, d3Reset: (v) => !!v.view3d,
@@ -1789,6 +1823,7 @@ syncFields();
 if (kit.get('living')) startLiving();
 loadLayerFields();
 document.body.classList.toggle('km-3d', !!kit.get('view3d'));
+setOblique(); renderAll();
 
 for (const [id, label, tip, icon] of TOOL_DEFS) {
   const b = document.createElement('button');

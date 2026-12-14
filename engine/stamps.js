@@ -696,6 +696,44 @@ export class StrokeGen {
 
   // lines + shapes in base space -> stamps, through the symmetry copies
   _emit(segs, shapes, base, lw, wm, out, copiesOverride) {
+    const s0 = out.segs.length, h0 = out.shapes.length;
+    this._emit2(segs, shapes, base, lw, wm, out, copiesOverride);
+    this._depth(out, s0, h0);
+  }
+
+  // Depth (3D): the stamps just made get a height above their layer, and with Extrude slices a stack of copies
+  // up to Height (shrinking, twisting and lightening on the way up) — solid columns, cones and towers in the 3D view.
+  _depth(out, s0, h0) {
+    const s = this.s, mode = s.depthMode || 'flat', n = Math.max(1, Math.round(s.depthSlices || 1)), up = !!s.upright;
+    if (mode === 'flat' && n < 2 && !up) return;
+    const H = s.depthHeight || 0;
+    let zb = 0, hh = H;
+    if (mode === 'rise') zb = H * this.dist;
+    else if (mode === 'wave') zb = H * 0.5 * (1 + Math.sin(this.dist * TAU * (s.depthWaves || 3)));
+    else if (mode === 'scatter') zb = this.rng() * H;
+    if (s.depthJit > 0) hh *= 1 - s.depthJit * this.rng();
+    const segs = out.segs.slice(s0), shapes = out.shapes.slice(h0);
+    for (const g of segs) { g.z = zb; g.up = up; }
+    for (const g of shapes) { g.z = zb; g.up = up; }
+    if (n < 2) return;
+    const shrink = s.depthShrink != null ? s.depthShrink : 1, tw = ((s.depthTwist || 0) * Math.PI) / 180, shade = s.depthShade || 0;
+    const tint = (col, t) => { const k = 1 - shade * (1 - t); return [col[0] * k, col[1] * k, col[2] * k]; };
+    const oS = segs.map((g) => g.col), oH = shapes.map((g) => g.col);
+    segs.forEach((g, i) => { g.col = tint(oS[i], 0); });
+    shapes.forEach((g, i) => { g.col = tint(oH[i], 0); });
+    for (let j = 1; j < n; j++) {
+      const t = j / (n - 1), sc = 1 + (shrink - 1) * t, z = zb + hh * t;
+      segs.forEach((g, i) => {
+        const mx = (g.x + g.x2) / 2, my = (g.y + g.y2) / 2;
+        out.segs.push(Object.assign({}, g, { x: mx + (g.x - mx) * sc, y: my + (g.y - my) * sc, x2: mx + (g.x2 - mx) * sc, y2: my + (g.y2 - my) * sc, z, col: tint(oS[i], t) }));
+      });
+      shapes.forEach((g, i) => {
+        out.shapes.push(Object.assign({}, g, { r: g.r * sc, wl: g.wl * sc, rot: g.rot + tw * t, z, col: tint(oH[i], t) }));
+      });
+    }
+  }
+
+  _emit2(segs, shapes, base, lw, wm, out, copiesOverride) {
     const s = this.s, sym = this.sym;
     const n = copiesOverride || Math.max(1, Math.round(s.count));
     const lift = s.stackY || 0;
@@ -789,7 +827,7 @@ export class StrokeGen {
 
 // the settings a stroke keeps (everything that shapes its stamps)
 export const STROKE_KEYS = [
-  'angleStep', 'fanAngle', 'fanEdge', 'gridBig', 'circuitStyle', 'circuitBranch', 'recDepth', 'recScale', 'recTurn', 'recKids', 'recKidDepth', 'recKidScale', 'recKidDist', 'recKidTwist', 'treeDepth', 'treeAngle', 'treeRatio', 'treeJit', 'streakDir', 'streakWJit', 'drip', 'dripLen', 'glow', 'glowSize', 'streakLen', 'streakCross', 'streakMode', 'radarRays', 'rayW', 'radarSnap', 'shape', 'shape2', 'shape3', 'seqMode', 'lens', 'lensAmt', 'gridType', 'gridSpokes', 'path', 'spacing', 'count', 'nest', 'twist', 'stackY', 'aspect', 'sides', 'sp',
+  'angleStep', 'fanAngle', 'fanEdge', 'gridBig', 'circuitStyle', 'circuitBranch', 'recDepth', 'recScale', 'recTurn', 'recKids', 'recKidDepth', 'recKidScale', 'recKidDist', 'recKidTwist', 'treeDepth', 'treeAngle', 'treeRatio', 'treeJit', 'depthMode', 'depthHeight', 'depthSlices', 'depthShrink', 'depthTwist', 'depthShade', 'depthWaves', 'depthJit', 'upright', 'streakDir', 'streakWJit', 'drip', 'dripLen', 'glow', 'glowSize', 'streakLen', 'streakCross', 'streakMode', 'radarRays', 'rayW', 'radarSnap', 'shape', 'shape2', 'shape3', 'seqMode', 'lens', 'lensAmt', 'gridType', 'gridSpokes', 'path', 'spacing', 'count', 'nest', 'twist', 'stackY', 'aspect', 'sides', 'sp',
   'size', 'sizeJit', 'outline', 'stripes', 'stripeGap', 'lineW', 'fill', 'fillA', 'shade', 'metal',
   'angle', 'angleJit', 'randAngle', 'follow',
   'scatter', 'grid', 'gridSize', 'onePerCell', 'spdSize', 'spdWidth', 'spdAlpha', 'pressure', 'opacity',
