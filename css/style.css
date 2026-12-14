@@ -121,6 +121,8 @@ body.tabbed .km-brushes { grid-template-columns: repeat(auto-fill, minmax(92px, 
 
 /* 3D view: the 2D guides, grid and brush cursor don't apply */
 body.km-3d #guides, body.km-3d #gridov, body.km-3d #cursor { display: none !important; }
+/* …so show a normal pointer instead of the hidden brush circle */
+body.km-3d .km-stage canvas#gl[data-tool="draw"], body.km-3d .km-stage canvas#gl[data-tool="erase"] { cursor: crosshair; }
 .km-plane3d { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; display: none; }
 body.km-3d .km-plane3d { display: block; }
 .km-plane3d polygon { fill: none; stroke: rgba(255, 255, 255, 0.45); stroke-width: 1; stroke-dasharray: 5 4; }
