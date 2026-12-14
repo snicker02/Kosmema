@@ -1,16 +1,17 @@
 // Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
 // A spiritual successor to Deco Sketch by Ben Guerrette. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { Renderer } from './engine/gl.js?v=3.8.0';
-import { StrokeGen, STROKE_KEYS, wallpaperLattice } from './engine/stamps.js?v=3.8.0';
-import { Photo, decodeImage } from './engine/photo.js?v=3.8.0';
-import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=3.8.0';
-import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=3.8.0';
-import { buildField, traceLines } from './engine/auto.js?v=3.8.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=3.8.0';
-import { hexRgb, rgbHex, hslRgb, clamp, mulberry32, SHAPES, SHAPE_GROUPS, WP_RECT } from './engine/util.js?v=3.8.0';
+import { Renderer } from './engine/gl.js?v=3.9.0';
+import { StrokeGen, STROKE_KEYS, wallpaperLattice } from './engine/stamps.js?v=3.9.0';
+import { Photo, decodeImage } from './engine/photo.js?v=3.9.0';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=3.9.0';
+import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=3.9.0';
+import { buildField, traceLines } from './engine/auto.js?v=3.9.0';
+import { spiroCurve, spiroOpts } from './engine/spiro.js?v=3.9.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=3.9.0';
+import { hexRgb, rgbHex, hslRgb, clamp, mulberry32, SHAPES, SHAPE_GROUPS, WP_RECT } from './engine/util.js?v=3.9.0';
 
-const APP = 'Kosmema', VERSION = '3.8.0';
+const APP = 'Kosmema', VERSION = '3.9.0';
 const $ = (id) => document.getElementById(id);
 const gridOv = $('gridov');
 const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
@@ -236,6 +237,7 @@ function newStroke(extra) {
   return st;
 }
 function startStroke(nx, ny, p) {
+  if (spiroShow) { spiroShow = false; updateGuides(); }
   if (curPoly) endPoly();
   if (tool === 'erase') flushGrowing();   // settle growing shapes first, so the eraser reaches them
   const st = newStroke();
@@ -607,6 +609,10 @@ function drawGridOverlay() {
 }
 function updateGuides() {
   if (!kit) return;
+  updateSymGuides();
+  if (spiroShow && !kit.get('view3d')) guides.insertAdjacentHTML('beforeend', spiroPreviewSVG());
+}
+function updateSymGuides() {
   drawGridOverlay();
   const sym = kit.get('sym');
   if (sym === 'none' || !kit.get('symGuide')) { guides.innerHTML = ''; return; }
@@ -1761,10 +1767,48 @@ async function autoGenerate() {
   kit.toast(lines.length + ' contour lines' + (made.length > lines.length ? ' + base layer' : '') + ' in ' + Math.round(performance.now() - t0) + ' ms');
 }
 
+// ───────────────────────── Spirograph: a curve made as an ordinary stroke ─────────────────────────
+var spiroShow = false;   // the dashed preview shows while Spirograph settings are being changed, until the next stroke
+function spiroCenter() {
+  const v = kit.values;
+  return v.sym !== 'none' || (v.grid && v.gridType === 'polar') ? [v.symCx, v.symCy] : [0.5, 0.5];
+}
+// the curve in art space (0..1 across the canvas), centred on the symmetry centre (or the canvas centre)
+function spiroArtPoints() {
+  const e = env(), [cx, cy] = spiroCenter(), rad = kit.get('spSize') / 100;
+  return spiroCurve(spiroOpts(kit.values)).map(([x, y]) => [(cx * e.ax + x * rad) / e.ax, (cy * e.ay + y * rad) / e.ay]);
+}
+function spiroPreviewSVG() {
+  const d = dpr(), z = view.z / d, ox = view.ox / d, oy = view.oy / d;
+  const pts = spiroArtPoints(), step = Math.max(1, Math.floor(pts.length / 3000));
+  let s = '';
+  for (let i = 0; i < pts.length; i += step) s += (ox + pts[i][0] * doc.W * z).toFixed(1) + ',' + (oy + pts[i][1] * doc.H * z).toFixed(1) + ' ';
+  return '<polyline class="km-spiro" points="' + s + '"/>';
+}
+function drawSpiro() {
+  stopReplay(); endPoly();
+  const st = newStroke();
+  if (st.tool === 'erase') st.tool = 'draw';
+  if (st.s.path === 'poly' || st.s.path === 'frame') st.s.path = 'chain';
+  if (st.s.path === 'echo') { st.s.path = 'stamp'; delete st.origin; }
+  const e = env(), pts = spiroArtPoints();
+  let t = 0, px = pts[0][0] * e.ax, py = pts[0][1] * e.ay;
+  for (const [u, w] of pts) {   // time stamps at a steady drawing speed, so replays trace the curve
+    const x = u * e.ax, y = w * e.ay;
+    t += (Math.hypot(x - px, y - py) / 0.6) * 1000; px = x; py = y;
+    st.pts.push(+u.toFixed(5), +w.toFixed(5), Math.round(t), 0.5);
+  }
+  doc.strokes.push(st);
+  undoSt.push({ t: 'add', st }); redoSt = [];
+  spiroShow = false; updateGuides();
+  dirty = true; hideHint();
+  renderAll(); syncHistory(); syncPolyButtons();
+}
+
 // ───────────────────────── kit ─────────────────────────
 const appApi = {
   buildPicker, setTool, randomSwatches, openFile, removePhoto, clearDrawing, saveDrawing,
-  replay, recordLive, recordLoop, autoGenerate, reset3d,
+  replay, recordLive, recordLoop, autoGenerate, reset3d, drawSpiro,
   chooseAutoBrushes() { kit.openSection('brushes', true); setMarkMode(true); },
   autoBrushSummary() { const [y, n] = markCounts(null); return y + ' ✓ · ' + n + ' ✕'; }
 };
@@ -1806,6 +1850,7 @@ kit = SnickerKit.create({
     else if (id === 'bg' || id === 'bg2' || id === 'bgMode' || id === 'photoA' || id === 'grain' || id === 'mottle') requestDraw();
     else if (id === 'size' || id === 'shape') updateCursor();
     else if (id === 'path') { if (v !== 'poly') endPoly(); syncPolyButtons(); }
+    else if (/^sp[A-Z]/.test(id)) { if (!loading) { spiroShow = true; updateGuides(); } }
     else if (id === 'sym' || id === 'symN' || id === 'symCx' || id === 'symCy' || id === 'symGuide' || /^wp/.test(id)) updateGuides();
     if (id === 'living' && !loading) { if (v) startLiving(); else stopLiving(); }
     if (id === 'layer') loadLayerFields();
@@ -1924,6 +1969,8 @@ var FIELD_RULES = {
   // Auto
   autoChoose: (v) => v.autoBrush === 'picked',
   autoEdge: (v) => v.autoFollow === 'edges',
+  spRing: (v) => v.spType !== 'rose', spWheel: (v) => v.spType !== 'rose', spPen: (v) => v.spType !== 'rose',
+  spPetals: (v) => v.spType === 'rose', spPetalDiv: (v) => v.spType === 'rose',
   // Canvas
   bg2: (v) => v.bgMode !== 'solid'
 };

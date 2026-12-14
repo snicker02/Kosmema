@@ -11,6 +11,7 @@
 .km-gridov { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .km-guides { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .km-guides line { stroke: rgba(255, 255, 255, 0.28); stroke-width: 1; stroke-dasharray: 5 5; --theme-keep: 1; }
+.km-guides polyline.km-spiro { fill: none; stroke: rgba(255, 255, 255, 0.75); stroke-width: 1.2; stroke-dasharray: 4 3; --theme-keep: 1; }
 .km-guides circle { fill: none; stroke: rgba(255, 255, 255, 0.5); stroke-width: 1.2; --theme-keep: 1; }
 
 .km-cursor {
