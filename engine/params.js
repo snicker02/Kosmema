@@ -221,7 +221,18 @@ export function sections(app) {
         { id: 'autoSmooth', label: 'Smoothness', value: 0.45, min: 0, max: 1, step: 0.01, rnd: [0.2, 0.8] },
         { id: 'autoSize', label: 'Brush size ×', value: 0.6, min: 0.1, max: 3, step: 0.01, rnd: [0.3, 1.3] },
         { id: 'autoReplace', label: 'Replace previous pass', value: true, norand: true },
-        { id: 'autoGo', label: 'Generate', run() { app.autoGenerate(); } }
+        { id: 'autoGo', label: 'Generate', run() { app.autoGenerate(); } },
+        { type: 'group', label: 'Spirograph' },
+        { id: 'spType', label: 'Curve', value: 'hypo', wide: true, options: [{ value: 'hypo', label: 'Inside the ring' }, { value: 'epi', label: 'Outside the ring' }, { value: 'rose', label: 'Rose' }], keys: 'spirograph hypotrochoid epitrochoid rose curve gear' },
+        { id: 'spRing', label: 'Ring teeth', value: 96, min: 12, max: 150, int: true, rnd: [48, 150], keys: 'spirograph gear' },
+        { id: 'spWheel', label: 'Wheel teeth', value: 52, min: 3, max: 140, int: true, rnd: [12, 90], keys: 'spirograph gear' },
+        { id: 'spPen', label: 'Pen hole', value: 0.8, min: 0, max: 2, step: 0.01, rnd: [0.3, 1.2], keys: 'spirograph offset' },
+        { id: 'spPetals', label: 'Petals', value: 5, min: 1, max: 12, int: true, rnd: [2, 9], keys: 'rose rhodonea' },
+        { id: 'spPetalDiv', label: 'Petal divisor', value: 1, min: 1, max: 9, int: true, rnd: [1, 5], keys: 'rose rhodonea' },
+        { id: 'spSize', label: 'Size', value: 40, min: 2, max: 70, step: 0.5, rnd: [20, 48], unit: '%' },
+        { id: 'spTurn', label: 'Turn', value: 0, min: -180, max: 180, step: 0.5, wrap: true, unit: '°', rnd: [-180, 180] },
+        { id: 'spLaps', label: 'Draw portion', value: 1, min: 0.02, max: 1, step: 0.01, rnd: [0.4, 1], keys: 'partial laps' },
+        { id: 'spGo', label: 'Draw spirograph', keys: 'spirograph add stroke', run() { app.drawSpiro(); } }
       ]
     },
     {
