@@ -236,6 +236,7 @@ export function sections(app) {
         { id: 'lyFade', label: 'Repeat fade', value: 0.15, min: 0, max: 0.9, step: 0.01, rnd: [0, 0.4] },
         { type: 'group', label: '3D view' },
         { id: 'view3d', label: '3D view (draw on the layer, hand tool turns)', value: false, wide: true, norand: true, keys: '3d three dimensional perspective orbit depth' },
+        { id: 'd3Face', label: 'Draw facing the view (each stroke on its own sheet)', value: true, wide: true, norand: true, keys: '3d draw plane facing camera sketch' },
         { id: 'd3Gap', label: 'Layer gap', value: 0.2, min: 0, max: 1, step: 0.01, rnd: [0.08, 0.4] },
         { id: 'd3Yaw', label: 'Turn', value: 28, min: -80, max: 80, step: 0.5, unit: '°', rnd: [-50, 50] },
         { id: 'd3Pitch', label: 'Tilt', value: -14, min: -80, max: 80, step: 0.5, unit: '°', rnd: [-35, 35] },
