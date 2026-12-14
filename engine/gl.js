@@ -5,7 +5,7 @@ import { STAMP_VS, STAMP_FS, VIEW_VS, VIEW_FS, BLEND_FS, PLANE_VS, PLANE_FS } fr
 import { SEGMENT_ID } from './util.js';
 
 const MAXQ = 16000;          // quads per draw call (Uint16 indices)
-const FPV = 22;              // floats per vertex
+const FPV = 24;              // floats per vertex
 const PAD = 1.5;             // anti-alias margin in pixels
 // blend modes done in a shader pass (the rest are plain GL blend functions)
 export const SHADER_BLENDS = { multiply: 1, overlay: 2, softlight: 3, hardlight: 4, darken: 5, lighten: 6, difference: 7, exclusion: 8,
@@ -39,9 +39,11 @@ export class Renderer {
     this.planeP = program(gl, PLANE_VS, PLANE_FS);
     this.scratch = null;   // { top, base } at the size of the last target blended into
     this.anim = null;
+    this.cam3 = null;        // 3D view: stamps placed on a layer plane in perspective (drawStamps3D)
+    this.obl = [0, 0];       // 2D: height drawn as an offset in this direction (per pixel of height)
     this.packs = new Set();
     this.attr = ['a_pos', 'a_loc', 'a_col', 'a_shp', 'a_ex', 'a_dec', 'a_ctr'].map((n) => gl.getAttribLocation(this.stamp.p, n));
-    this.sizes = [2, 2, 4, 4, 4, 4, 2];
+    this.sizes = [4, 2, 4, 4, 4, 4, 2];   // a_pos: x, y (px), height above the layer (px), upright (0/1)
     this.quad = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
@@ -122,13 +124,13 @@ export class Renderer {
   _fill(stamps, from, S) {
     const V = this.verts;
     let q = 0, i = from;
-    const put = (o, x, y, lx, ly, st, sh, ex, dc, qx, qy) => {
-      V[o] = x; V[o + 1] = y; V[o + 2] = lx; V[o + 3] = ly;
-      V[o + 4] = st.col[0]; V[o + 5] = st.col[1]; V[o + 6] = st.col[2]; V[o + 7] = st.a;
-      V[o + 8] = sh[0]; V[o + 9] = sh[1]; V[o + 10] = sh[2]; V[o + 11] = sh[3];
-      V[o + 12] = ex[0]; V[o + 13] = ex[1]; V[o + 14] = ex[2]; V[o + 15] = ex[3];
-      V[o + 16] = dc[0]; V[o + 17] = dc[1]; V[o + 18] = dc[2]; V[o + 19] = dc[3];
-      V[o + 20] = qx; V[o + 21] = qy;
+    const put = (o, x, y, z, up, lx, ly, st, sh, ex, dc, qx, qy) => {
+      V[o] = x; V[o + 1] = y; V[o + 2] = z; V[o + 3] = up; V[o + 4] = lx; V[o + 5] = ly;
+      V[o + 6] = st.col[0]; V[o + 7] = st.col[1]; V[o + 8] = st.col[2]; V[o + 9] = st.a;
+      V[o + 10] = sh[0]; V[o + 11] = sh[1]; V[o + 12] = sh[2]; V[o + 13] = sh[3];
+      V[o + 14] = ex[0]; V[o + 15] = ex[1]; V[o + 16] = ex[2]; V[o + 17] = ex[3];
+      V[o + 18] = dc[0]; V[o + 19] = dc[1]; V[o + 20] = dc[2]; V[o + 21] = dc[3];
+      V[o + 22] = qx; V[o + 23] = qy;
     };
     const SEGDEC = [1, 0, 0, 0];
     const pad = PAD / S;
@@ -156,11 +158,11 @@ export class Renderer {
         dc = [st.stripes || 1, ((st.wl || 0) / st.r) * (1 + (st.gap || 0)), st.metal || 0, gr / st.r];
       }
       const c = Math.cos(rot), s = Math.sin(rot), lx = hx / unit, ly = hy / unit, fx = flip ? -1 : 1;
-      const o = q * 4 * FPV;
+      const o = q * 4 * FPV, zp = (st.z || 0) * S, up = st.up ? 1 : 0;
       for (let v = 0; v < 4; v++) {
         const sx = v & 1 ? 1 : -1, sy = v & 2 ? 1 : -1;
         const ox = sx * hx, oy = sy * hy;
-        put(o + v * FPV, (cx + ox * c - oy * s) * S, (cy + ox * s + oy * c) * S, sx * lx * fx, sy * ly, st, sh, ex, dc, cx * S, cy * S);
+        put(o + v * FPV, (cx + ox * c - oy * s) * S, (cy + ox * s + oy * c) * S, zp, up, sx * lx * fx, sy * ly, st, sh, ex, dc, cx * S, cy * S);
       }
       q++;
     }
@@ -184,6 +186,10 @@ export class Renderer {
     gl.uniform4f(P.u.u_an, an ? an.t : 0, an ? an.spin : 0, an ? an.pulse : 0, an ? an.speed : 0);
     gl.uniform4f(P.u.u_an2, an ? an.twinkle : 0, an ? an.hue : 0, an ? an.vary : 0, an ? 1 : 0);
     gl.uniform3f(P.u.u_an3, tres[0] / 2, tres[1] / 2, Math.max(tres[0], tres[1]) * 0.45);
+    const c3 = this.cam3;
+    gl.uniform1f(P.u.u_on3, c3 ? 1 : 0);
+    if (c3) { gl.uniformMatrix4fv(P.u.u_mvp3, false, c3.mvp); gl.uniform4f(P.u.u_pl3, c3.hx, c3.hy, c3.z, c3.wpp); gl.uniform2f(P.u.u_art3, tres[0], tres[1]); }
+    gl.uniform2f(P.u.u_obl, this.obl[0], this.obl[1]);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.photoTex); gl.activeTexture(gl.TEXTURE0);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo);
     for (let k = 0; k < 7; k++) gl.enableVertexAttribArray(this.attr[k]);
@@ -220,6 +226,20 @@ export class Renderer {
       }
     }
     for (let k = 0; k < 7; k++) gl.disableVertexAttribArray(this.attr[k]);
+  }
+
+  // 3D view: stamps with height, drawn straight to the target in perspective on their layer's plane.
+  // cam = { mvp, hx, hy, z (layer plane), wpp (world units per art pixel) }; positions are art pixels (tres = art size)
+  drawStamps3D(stamps, S, blend, target, w, h, cam, lens, tres) {
+    if (!stamps || !stamps.length) return;
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.fb : null);
+    gl.viewport(0, 0, w, h);
+    this._blend(blend === 'add' || blend === 'screen' || blend === 'erase' ? blend : 'normal');
+    this.cam3 = cam;
+    this._drawStampList(stamps, S, [1, 1, 0, 0], 1, lens, tres);
+    this.cam3 = null;
+    gl.disable(gl.BLEND);
   }
 
   // living animation: uniforms for every stamp drawn until setAnim(null)

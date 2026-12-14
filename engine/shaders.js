@@ -4,7 +4,7 @@
 import { SYMBOLS_GLSL } from './symbols.glsl.js';
 
 export const STAMP_VS = `
-attribute vec2 a_pos;   // art pixels
+attribute vec4 a_pos;   // art pixels (x, y), height above the layer (px), upright (0/1)
 attribute vec2 a_loc;   // shape space (shape radius = 1)
 attribute vec4 a_col;   // rgb + alpha
 attribute vec4 a_shp;   // shape id, outline width (shape units), fill alpha, shape param
@@ -16,6 +16,11 @@ uniform vec4 u_xf;      // clip = pos * xf.xy + xf.zw
 uniform vec4 u_an;      // time (s), spin (rad/s), pulse amount, cycles per second
 uniform vec4 u_an2;     // twinkle, hue shimmer (radians), out of step (0 = ripple from the centre, 1 = each its own), on
 uniform vec3 u_an3;     // ripple centre (art pixels), ripple wavelength (pixels)
+uniform float u_on3;    // 3D view: place on the layer plane in perspective
+uniform mat4 u_mvp3;
+uniform vec4 u_pl3;     // plane half width, half height, plane z, world units per art pixel
+uniform vec2 u_art3;    // art size (px)
+uniform vec2 u_obl;     // 2D: height shown as this offset per pixel of height
 varying vec2 vL;
 varying vec4 vC;
 varying vec4 vS;
@@ -30,7 +35,7 @@ vec3 hueRot(vec3 c, float a) {
 }
 void main() {
   vL = a_loc; vC = a_col; vS = a_shp; vE = a_ex; vD = a_dec; vQ = a_ctr;
-  vec2 pos = a_pos;
+  vec2 pos = a_pos.xy;
   if (u_an2.w > 0.5) {
     float h = fract(sin(dot(a_ctr, vec2(12.9898, 78.233))) * 43758.5453);
     float ph = mix(-length(a_ctr - u_an3.xy) / u_an3.z * 6.2831853, h * 6.2831853, u_an2.z);
@@ -40,14 +45,22 @@ void main() {
     float dir = a_ex.x < 0.0 ? -1.0 : 1.0;                         // mirrored copies turn the other way
     if (u_an2.z > 0.5 && h < 0.5) dir = -dir;
     float ang = isSh * u_an.y * u_an.x * dir, sc = 1.0 + isSh * u_an.z * w;
-    vec2 d = (a_pos - a_ctr) * sc;
+    vec2 d = (a_pos.xy - a_ctr) * sc;
     float c = cos(ang), s = sin(ang);
     pos = a_ctr + vec2(c * d.x - s * d.y, s * d.x + c * d.y);
     vC.rgb = clamp(hueRot(a_col.rgb, u_an2.y * w), 0.0, 1.0);
     vC.a = a_col.a * (1.0 - u_an2.x * (0.5 + 0.5 * w2));
   }
   vP = pos;
-  gl_Position = vec4(pos * u_xf.xy + u_xf.zw, 0.0, 1.0);
+  if (u_on3 > 0.5) {
+    vec2 d = pos - a_ctr;
+    vec3 base = vec3((a_ctr.x / u_art3.x * 2.0 - 1.0) * u_pl3.x, (1.0 - a_ctr.y / u_art3.y * 2.0) * u_pl3.y, u_pl3.z + a_pos.z * u_pl3.w);
+    vec3 off = a_pos.w > 0.5 ? vec3(d.x, 0.0, -d.y) : vec3(d.x, -d.y, 0.0);   // upright: stands off the plane
+    gl_Position = u_mvp3 * vec4(base + off * u_pl3.w, 1.0);
+  } else {
+    pos += a_pos.z * u_obl;
+    gl_Position = vec4(pos * u_xf.xy + u_xf.zw, 0.0, 1.0);
+  }
 }`;
 
 export const STAMP_FS = `

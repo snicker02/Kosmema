@@ -8,11 +8,11 @@ export const BRUSH_DEFAULTS = {
   angle: 0, angleJit: 0, randAngle: false, follow: false, scatter: 0,
   grid: false, gridSize: 4, gridType: 'square', gridSpokes: 12, onePerCell: true, gridBig: 0,
   shape2: 'off', shape3: 'off', seqMode: 'order', lens: 'off', lensAmt: 0.5, drip: 0, dripLen: 2,
-  angleStep: 0, fanAngle: 90, fanEdge: 'arc', circuitStyle: 'wire', circuitBranch: 0, recDepth: 0, recScale: 0.8, recTurn: 20, recKids: 0, recKidDepth: 2, recKidScale: 0.42, recKidDist: 1, recKidTwist: 0, treeDepth: 6, treeAngle: 25, treeRatio: 0.72, treeJit: 0.15, streakDir: 'follow', streakWJit: 0, radarRays: 0.35, rayW: 3, radarSnap: 0, streakLen: 8, streakCross: 0.3, streakMode: 'lines', glow: 0, glowSize: 1.5,
+  angleStep: 0, fanAngle: 90, fanEdge: 'arc', circuitStyle: 'wire', circuitBranch: 0, recDepth: 0, recScale: 0.8, recTurn: 20, recKids: 0, recKidDepth: 2, recKidScale: 0.42, recKidDist: 1, recKidTwist: 0, treeDepth: 6, treeAngle: 25, treeRatio: 0.72, treeJit: 0.15, depthMode: 'flat', depthHeight: 0.15, depthSlices: 1, depthShrink: 1, depthTwist: 0, depthShade: 0.35, depthWaves: 3, depthJit: 0, upright: false, streakDir: 'follow', streakWJit: 0, radarRays: 0.35, rayW: 3, radarSnap: 0, streakLen: 8, streakCross: 0.3, streakMode: 'lines', glow: 0, glowSize: 1.5,
   spdSize: 0, spdWidth: 0, spdAlpha: 0, opacity: 1, reach: 10, density: 0.3, blend: 'normal'
 };
 
-export const CATEGORIES = ['Art Deco', 'Retro', 'Lens', 'Circles', 'Blocks', 'Triangles', 'Polygons', 'Stars', 'Lines', 'Webs', 'Organic', 'Mosaic', 'Neon', 'Circuit', 'Diagrams', 'Symbols', 'Recursion'];
+export const CATEGORIES = ['Art Deco', 'Retro', 'Lens', 'Circles', 'Blocks', 'Triangles', 'Polygons', 'Stars', 'Lines', 'Webs', 'Organic', 'Mosaic', 'Neon', 'Circuit', 'Diagrams', 'Symbols', 'Recursion', '3D'];
 
 const B = [];
 const b = (cat, name, o) => B.push({ cat, name, id: (cat + '-' + name).toLowerCase().replace(/[^a-z0-9]+/g, '-'), set: o });
@@ -279,6 +279,20 @@ b('Recursion', 'Fractal tree', { shape: 'none', path: 'tree', size: 6, spacing: 
 b('Recursion', 'Blossom tree', { ...RF, shape: 'flower', sides: 5, path: 'tree', size: 6, spacing: 400, lineW: 2.6, treeDepth: 7, treeAngle: 28, treeRatio: 0.72, treeJit: 0.25, glow: 0.2, glowSize: 1.2 });
 b('Recursion', 'Fern fronds', { shape: 'none', path: 'tree', follow: true, angle: 90, size: 5, spacing: 160, lineW: 2, treeDepth: 6, treeAngle: 40, treeRatio: 0.62, treeJit: 0.05 });
 b('Recursion', 'Twisted tower', { shape: 'poly', sides: 6, fill: false, outline: 1.5, size: 10, spacing: 400, recDepth: 16, recScale: 0.88, recTurn: 9, count: 2, nest: 0.7, twist: 30 });
+const D3 = { fill: true, fillA: 1, outline: 0, depthShade: 0.45 };
+b('3D', 'Columns', { ...D3, shape: 'circle', size: 4, spacing: 160, depthSlices: 40, depthHeight: 0.22 });
+b('3D', 'Skyline', { ...D3, shape: 'square', size: 4, spacing: 110, depthSlices: 40, depthHeight: 0.35, depthJit: 0.8, grid: true, gridSize: 4.5, onePerCell: true });
+b('3D', 'Pyramids', { ...D3, shape: 'square', size: 6, spacing: 220, depthSlices: 28, depthHeight: 0.18, depthShrink: 0.04 });
+b('3D', 'Cones', { ...D3, shape: 'circle', size: 5, spacing: 200, depthSlices: 28, depthHeight: 0.2, depthShrink: 0 });
+b('3D', 'Twisted towers', { ...D3, shape: 'poly', sides: 6, size: 5, spacing: 220, depthSlices: 30, depthHeight: 0.3, depthTwist: 120, depthShrink: 0.6 });
+b('3D', 'Coil', { shape: 'circle', fill: false, outline: 2, size: 6, spacing: 300, depthSlices: 14, depthHeight: 0.3, depthShade: 0.3 });
+b('3D', 'Rising tube', { fill: true, fillA: 1, outline: 0, shape: 'circle', size: 2.4, spacing: 12, depthMode: 'rise', depthHeight: 0.6 });
+b('3D', 'Wave ribbon', { shape: 'circle', fill: true, size: 2, spacing: 20, depthMode: 'wave', depthHeight: 0.18, depthWaves: 3 });
+b('3D', 'Star field', { ...D3, shape: 'sparkle', size: 1.6, sizeJit: 0.7, spacing: 60, scatter: 4, depthMode: 'scatter', depthHeight: 0.8, glow: 0.4, glowSize: 2 });
+b('3D', 'Standing cards', { ...D3, shape: 'square', size: 5, spacing: 160, upright: true, depthShade: 0 });
+b('3D', 'Standing trees', { ...D3, shape: 'pine', sp: 0.3, size: 7, spacing: 180, upright: true, depthShade: 0 });
+b('3D', 'Deco skyscrapers', { ...D3, shape: 'ziggurat', size: 5, spacing: 200, upright: true, depthShade: 0, metal: 0.5 });
+b('3D', 'Stacked rings', { shape: 'poly', sides: 6, fill: false, outline: 1.6, size: 7, spacing: 400, depthSlices: 10, depthHeight: 0.35, depthTwist: 60, depthShrink: 0.5, depthShade: 0.2 });
 
 export const BRUSHES = B;
 
