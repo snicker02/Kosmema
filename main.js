@@ -1,16 +1,16 @@
 // Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
 // A spiritual successor to Deco Sketch by Ben Guerrette. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { Renderer } from './engine/gl.js?v=3.7.0';
-import { StrokeGen, STROKE_KEYS, wallpaperLattice } from './engine/stamps.js?v=3.7.0';
-import { Photo, decodeImage } from './engine/photo.js?v=3.7.0';
-import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=3.7.0';
-import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=3.7.0';
-import { buildField, traceLines } from './engine/auto.js?v=3.7.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=3.7.0';
-import { hexRgb, rgbHex, hslRgb, clamp, mulberry32, SHAPES, SHAPE_GROUPS, WP_RECT } from './engine/util.js?v=3.7.0';
+import { Renderer } from './engine/gl.js?v=3.8.0';
+import { StrokeGen, STROKE_KEYS, wallpaperLattice } from './engine/stamps.js?v=3.8.0';
+import { Photo, decodeImage } from './engine/photo.js?v=3.8.0';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=3.8.0';
+import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=3.8.0';
+import { buildField, traceLines } from './engine/auto.js?v=3.8.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=3.8.0';
+import { hexRgb, rgbHex, hslRgb, clamp, mulberry32, SHAPES, SHAPE_GROUPS, WP_RECT } from './engine/util.js?v=3.8.0';
 
-const APP = 'Kosmema', VERSION = '3.7.0';
+const APP = 'Kosmema', VERSION = '3.8.0';
 const $ = (id) => document.getElementById(id);
 const gridOv = $('gridov');
 const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
@@ -116,7 +116,7 @@ function emitStamps(stamps, S, st) {
   if (!stamps || !stamps.length) return;
   const blend = blendOf(st), lens = lensOf(st);
   if (!kit.get('grow') || blend === 'erase' || livingRaf) { R.drawStamps(stamps, S, blend, null, lens); return; }
-  growing.push({ stamps, S, blend, lens, t0: performance.now() });
+  growing.push({ stamps, S, blend, lens, t0: clockNow() });
   if (!growRaf) growRaf = requestAnimationFrame(growTick);
 }
 function growTick(now) {
@@ -142,6 +142,9 @@ function grownStamps(g, now) {
     : Object.assign({}, s, { r: s.r * k, wl: s.wl * Math.min(k, 1), rot: s.rot + spin })));
 }
 
+// the clock animations read: real time, or while a video renders off-screen, the time of the frame being rendered
+let vnow = null;
+function clockNow() { return vnow != null ? vnow : performance.now(); }
 function renderAll() {
   growing = [];
   if (livingRaf) { requestDraw(); return; }   // the living animation redraws everything each frame
@@ -176,7 +179,7 @@ function drawNow() {
   const o = compositeOpts(false);
   o.off = [view.ox, view.oy, view.z];
   R.composite(null, cv.width, cv.height, o);
-  if (growing.length) { const now = performance.now(); for (const g of growing) R.overlay(grownStamps(g, now), g.S, view, g.lens); }
+  if (growing.length) { const now = clockNow(); for (const g of growing) R.overlay(grownStamps(g, now), g.S, view, g.lens); }
   if (preview && preview.length) R.overlay(preview, Math.min(doc.W, doc.H), view, previewSt ? lensOf(previewSt) : null);
   if (liveRec) captureFrame();
 }
@@ -789,7 +792,7 @@ window.addEventListener('beforeunload', (e) => { if (dirty && doc.strokes.length
 // ───────────────────────── export ─────────────────────────
 function drawAllInto(target) {
   const e = env(target.w, target.h);
-  if (livingRaf) R.setAnim(livingParams((performance.now() - livingT0) / 1000));   // export the frame on screen
+  if (livingRaf) R.setAnim(livingParams((clockNow() - livingT0) / 1000));   // export the frame on screen
   drawLayers2D(target, e, (st) => new StrokeGen(st, e).all());
   R.setAnim(null);
 }
@@ -858,10 +861,23 @@ async function recordLoop() {
   if (rec.active) await stopRec();
   if (!kit.get('living')) { kit.set('living', true); kit.commit(); }
   startLiving();
+  const L = kit.get('liveLoop');
+  if (canOffline()) {   // every frame of the loop rendered exactly, then encoded: smooth at any size
+    if (!(await startRec(true))) return;
+    if (livingRaf) cancelAnimationFrame(livingRaf);
+    livingRaf = 1;   // still "living" for the drawing code, but the animation frame loop is paused while rendering
+    kit.toast('Rendering one ' + L + ' s loop at ' + kit.get('recFps') + ' fps…');
+    const n = Math.round(L * +kit.get('recFps'));
+    livingT0 = 0;
+    await renderFrames(0, n, (i, t) => { renderLiving(t / 1000); });
+    await stopRec();
+    livingRaf = 0;
+    if (kit.get('living')) startLiving();
+    return;
+  }
   if (!(await startRec())) return;
   livingT0 = performance.now();
   liveRec = true;   // the living loop captures a frame each time it draws
-  const L = kit.get('liveLoop');
   setTimeout(() => { if (rec.active) stopRec(); }, L * 1000);
   kit.toast('Recording one ' + L + ' s loop');
 }
@@ -922,7 +938,7 @@ function refreshLayers(used) {   // (re)draw a layer texture when its strokes ch
     if (L3.all || livingRaf || L3.sig.get(n) !== sig) {
       R.clear(t);
       const e = env(w, h);
-      if (livingRaf) R.setAnim(livingParams((performance.now() - livingT0) / 1000));
+      if (livingRaf) R.setAnim(livingParams((clockNow() - livingT0) / 1000));
       for (const st of list) R.drawStamps(livingRaf && !st.live ? keptStamps(st, e) : new StrokeGen(st, e).all(), e.S, blendOf(st), t, lensOf(st));
       R.setAnim(null);
       L3.sig.set(n, sig);
@@ -950,7 +966,7 @@ function mat4mul(a, b) {   // column-major 4×4: a·b
 // the camera and the planes for a w × h view (flip: render target rows run top-down)
 function cam3d(w, h, flip) {
   const used = layersIn3D(), aw = R.art.w, ah = R.art.h;
-  const D = Math.PI / 180, t = performance.now() / 1000;
+  const D = Math.PI / 180, t = clockNow() / 1000;
   const yaw = (kit.get('d3Yaw') + kit.get('d3Sway') * Math.sin(t * 2 * Math.PI * kit.get('d3SwaySpeed'))) * D, pitch = kit.get('d3Pitch') * D;
   const hx = aw / Math.max(aw, ah), hy = ah / Math.max(aw, ah), asp = w / h;
   const f = 1 / Math.tan((kit.get('d3Fov') * D) / 2), dist = (f * Math.max(hy, hx / asp) * 1.08) / kit.get('d3Zoom');
@@ -1039,7 +1055,7 @@ function drawFacingStroke(st, M, C, target, w, h, alpha = 1, fog = null) {
     };
     list = list.map((q, i) => [depth(q), i, q]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).map((a) => a[2]);
   }
-  if (livingRaf) R.setAnim(livingParams((performance.now() - livingT0) / 1000));
+  if (livingRaf) R.setAnim(livingParams((clockNow() - livingT0) / 1000));
   R.drawStamps3D(list, S, blendOf(st), target, w, h, { mvp: mm, hx: C.hx, hy: C.hy, z: 0, wpp, a: alpha, fog }, lensOf(st), [aw, ah]);
   R.setAnim(null);
 }
@@ -1062,7 +1078,7 @@ function draw3DStrokes(q, C, target, w, h, fogRgb) {   // q: one layer sheet or 
     return m[3] * X + m[7] * Y + m[11] * Z + m[15];
   };
   const keyed = all.map((st, i) => [depth(st), i, st]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).map((a) => a[2]);
-  if (livingRaf) R.setAnim(livingParams((performance.now() - livingT0) / 1000));
+  if (livingRaf) R.setAnim(livingParams((clockNow() - livingT0) / 1000));
   R.drawStamps3D(keyed, S, 'normal', target, w, h, { mvp: m, hx: C.hx, hy: C.hy, z: z0, wpp, a: q.a, fog: [fogRgb[0], fogRgb[1], fogRgb[2], q.fog] }, null, [aw, ah]);
   R.setAnim(null);
   if (d3Cache.size > doc.strokes.length + 50) { const keep = new Set(doc.strokes); for (const k of d3Cache.keys()) if (!keep.has(k)) d3Cache.delete(k); }
@@ -1149,34 +1165,64 @@ function recSize() {
   if (A >= 1) { h = s; w = Math.min(3840, Math.round(s * A)); } else { w = s; h = Math.min(3840, Math.round(s / A)); }
   return [Math.max(2, w & ~1), Math.max(2, h & ~1)];
 }
-function captureFrame() {
+function captureFrame() {   // returns a promise when frames go straight to the encoder (await it when rendering off-screen)
   if (!rec.active || !recTarget) return;
+  let px;
   if (kit.get('view3d')) {
     draw3D(recTarget, recTarget.w, recTarget.h, true);
-    const px3 = R.read(recTarget);
-    recCtx.putImageData(new ImageData(new Uint8ClampedArray(px3.buffer), recTarget.w, recTarget.h), 0, 0);
-    rec.onFrame();
-    return;
+    px = R.read(recTarget);
+  } else {
+    const o = compositeOpts(true), k = recTarget.w / R.art.w, now = clockNow();
+    o.off = [0, 0, k];
+    R.composite(recTarget, recTarget.w, recTarget.h, o);
+    for (const g of growing) R.overlayTo(recTarget, grownStamps(g, now), g.S, k, g.lens);
+    px = R.read(recTarget);
   }
-  const o = compositeOpts(true), k = recTarget.w / R.art.w, now = performance.now();
-  o.off = [0, 0, k];
-  R.composite(recTarget, recTarget.w, recTarget.h, o);
-  for (const g of growing) R.overlayTo(recTarget, grownStamps(g, now), g.S, k, g.lens);
-  const px = R.read(recTarget);
+  if (rec.mode === 'wc') return rec.pushRGBA(px, recTarget.w, recTarget.h);
   recCtx.putImageData(new ImageData(new Uint8ClampedArray(px.buffer), recTarget.w, recTarget.h), 0, 0);
   rec.onFrame();
 }
-async function startRec() {
+// bitrate: Auto scales with pixels × frames per second (dense stamp art needs a lot), capped at 100 Mbps
+function recMbps(w, h, fps) {
+  const q = kit.get('recQ') || 'auto';
+  if (q === 'custom') return +kit.get('recMbps');
+  const bpp = { auto: 0.2, high: 0.32, max: 0.5 }[q] || 0.2;
+  return Math.max(4, Math.min(100, Math.round((w * h * fps * bpp) / 1e6)));
+}
+const canOffline = () => kit.get('recFmt') === 'mp4' && recordingSupport().mp4 === 'webcodecs';
+// off-screen: draw frame i at time t0 + i/fps, encode it, repeat; the page shows progress, nothing is dropped
+async function renderFrames(t0, n, drawFrame) {
+  const fps = +kit.get('recFps');
+  recBadge.hidden = false;
+  try {
+    for (let i = 0; i < n || n < 0; i++) {
+      if (!rec.active) return false;
+      vnow = t0 + (i * 1000) / fps;
+      const more = drawFrame(i, vnow);
+      await captureFrame();
+      vnow = null;
+      if (i % 3 === 0) {
+        recTime.textContent = n > 0 ? Math.round((100 * (i + 1)) / n) + '%' : i + 1 + ' frames';
+        drawNow();
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      if (more === false) break;
+    }
+  } finally { vnow = null; }
+  return true;
+}
+async function startRec(offline) {
   const [w, h] = recSize();
   rec.canvas.width = w; rec.canvas.height = h;
   try { recTarget = R.makeTarget(w, h); } catch (e) { kit.toast(e.message); return false; }
-  captureFrame();
-  try { await rec.start(kit.get('recFmt'), +kit.get('recFps'), +kit.get('recMbps')); } catch (e) {
+  if (!offline) captureFrame();
+  try { await rec.start(kit.get('recFmt'), +kit.get('recFps'), recMbps(w, h, +kit.get('recFps')), { offline }); } catch (e) {
     R.freeTarget(recTarget); recTarget = null;
     kit.toast(e.message); return false;
   }
-  captureFrame();
   recBadge.hidden = false;
+  if (offline) { recTime.textContent = '0%'; return true; }
+  captureFrame();
   const t0 = performance.now();
   recTimer = setInterval(() => { const s = Math.floor((performance.now() - t0) / 1000); recTime.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }, 250);
   return true;
@@ -1208,12 +1254,13 @@ async function replay(record) {
   endPoly();
   const total = doc.strokes.reduce((n, s) => n + (s.pts.length >> 2), 0);
   const dur = kit.get('replayDur') * 1000;
-  if (record && !(await startRec())) return;
+  const offline = record && canOffline();
+  if (record && !(await startRec(offline))) return;
   R.clear(R.art);
-  const st = { si: 0, gen: null, fed: 0, total, t0: performance.now(), e: env(), record, end: 0, raf: 0 };
+  const st = { si: 0, gen: null, fed: 0, total, t0: offline ? 0 : performance.now(), e: env(), record, end: 0, raf: 0, offline };
   replaying = st;
   const step = (now) => {
-    if (replaying !== st) return;
+    if (replaying !== st) return false;
     const target = Math.min(total, Math.ceil(total * Math.min(1, (now - st.t0) / dur)));
     while (st.fed < target && st.si < doc.strokes.length) {
       const s = doc.strokes[st.si];
@@ -1223,6 +1270,7 @@ async function replay(record) {
       st.fed += st.gen.i - before;
       if (st.gen.done()) { st.si++; st.gen = null; }
     }
+    if (offline) return !(st.fed >= total && !growing.length && (st.end || (st.end = now)) && now - st.end > 1200);   // renderFrames captures
     drawQueued = false; drawNow();
     if (record) captureFrame();
     if (st.fed >= total && !growing.length) {
@@ -1231,6 +1279,14 @@ async function replay(record) {
     }
     st.raf = requestAnimationFrame(step);
   };
+  if (offline) {
+    kit.toast('Rendering the replay at ' + kit.get('recFps') + ' fps…');
+    await renderFrames(0, -1, (i, t) => step(t));
+    if (replaying === st) replaying = null;
+    await stopRec();
+    renderAll();
+    return;
+  }
   st.raf = requestAnimationFrame(step);
 }
 function stopReplay() {
@@ -1785,6 +1841,7 @@ function shapesInUse(v) {
   return a;
 }
 var FIELD_RULES = {
+  recMbps: (v) => v.recQ === 'custom',
   // Shape
   shape3: (v) => v.shape2 !== 'off',
   seqMode: (v) => v.shape2 !== 'off',
@@ -2020,4 +2077,4 @@ const sup = recordingSupport();
 if (!sup.mp4 && !sup.webm) console.info('Kosmema: this browser cannot record video.');
 
 // test hook
-window.__km = { kit, doc, view, R, env, renderAll, debug3d: (nx, ny) => { const H = layerH(cam3d(cv.width, cv.height, false)), u = nx * 2 - 1, v = 1 - ny * 2, x = u * H[0][0] + v * H[1][0] + H[2][0], y = u * H[0][1] + v * H[1][1] + H[2][1], w = u * H[0][2] + v * H[1][2] + H[2][2], d = dpr(); return [((x / w + 1) / 2) * cv.width / d, ((1 - y / w) / 2) * cv.height / d]; }, applyBrush, renderBlob, get photo() { return photo; }, undo, redo, setTool, replay, stopReplay, loadDrawing };
+window.__km = { kit, doc, view, R, env, renderAll, debug3d: (nx, ny) => { const H = layerH(cam3d(cv.width, cv.height, false)), u = nx * 2 - 1, v = 1 - ny * 2, x = u * H[0][0] + v * H[1][0] + H[2][0], y = u * H[0][1] + v * H[1][1] + H[2][1], w = u * H[0][2] + v * H[1][2] + H[2][2], d = dpr(); return [((x / w + 1) / 2) * cv.width / d, ((1 - y / w) / 2) * cv.height / d]; }, applyBrush, renderBlob, get photo() { return photo; }, undo, redo, setTool, replay, stopReplay, loadDrawing, recordLoop };

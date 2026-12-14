@@ -1,6 +1,6 @@
 // Kosmema — video recording (from Chysis / Fractility Web) (WebM + MP4), no external dependencies.
-// WebM: MediaRecorder. MP4: MediaRecorder where the browser supports it (Safari, recent Chrome),
-// otherwise WebCodecs H.264 + the small MP4 muxer below.
+// WebM: MediaRecorder (real time). MP4: WebCodecs H.264 + the small MP4 muxer below where the browser has it
+// (frame-exact: offline rendering gives every frame at the set rate and bitrate), else MediaRecorder.
 
 const WEBM_TYPES = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
 const MP4_TYPES = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1.42E01F', 'video/mp4;codecs=avc1', 'video/mp4'];
@@ -14,7 +14,8 @@ function pickType(list) {
 export function recordingSupport() {
     return {
         webm: !!pickType(WEBM_TYPES),
-        mp4: pickType(MP4_TYPES) ? 'mediarecorder' : (typeof VideoEncoder !== 'undefined' ? 'webcodecs' : null),
+        // WebCodecs first: it honours the bitrate and frame rate exactly, and can encode frames rendered off-screen
+        mp4: typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined' ? 'webcodecs' : (pickType(MP4_TYPES) ? 'mediarecorder' : null),
     };
 }
 
@@ -87,10 +88,11 @@ export class Recorder {
         this.format = null;
     }
 
-    async start(format, fps = 30, mbps = 12) {
+    async start(format, fps = 30, mbps = 12, opts = {}) {
         const sup = recordingSupport();
         this.format = format;
         this.fps = fps;
+        this.offline = false;
         this.startTime = performance.now();
         if (format === 'webm' || (format === 'mp4' && sup.mp4 === 'mediarecorder')) {
             const type = pickType(format === 'webm' ? WEBM_TYPES : MP4_TYPES);
@@ -106,11 +108,14 @@ export class Recorder {
             this.mode = 'wc';
             const w = this.canvas.width & ~1, h = this.canvas.height & ~1;
             this.w = w; this.h = h;
-            const codecs = ['avc1.640033', 'avc1.640028', 'avc1.4d0033', 'avc1.42003e', 'avc1.42001f'];
+            const codecs = ['avc1.640034', 'avc1.640033', 'avc1.640028', 'avc1.4d0034', 'avc1.4d0033', 'avc1.42003e', 'avc1.42001f'];
             let config = null;
             for (const codec of codecs) {
-                const c = { codec, width: w, height: h, bitrate: mbps * 1e6, framerate: fps, avc: { format: 'avc' } };
-                try { const r = await VideoEncoder.isConfigSupported(c); if (r.supported) { config = c; break; } } catch (_) { /* next */ }
+                for (const extra of [{ bitrateMode: 'variable', latencyMode: 'quality' }, {}]) {
+                    const c = Object.assign({ codec, width: w, height: h, bitrate: mbps * 1e6, framerate: fps, avc: { format: 'avc' } }, extra);
+                    try { const r = await VideoEncoder.isConfigSupported(c); if (r.supported) { config = c; break; } } catch (_) { /* next */ }
+                }
+                if (config) break;
             }
             if (!config) throw new Error('H.264 encoding is not available at ' + w + '×' + h + '.');
             this.samples = [];
@@ -133,6 +138,7 @@ export class Recorder {
             this.sctx = this.scratch.getContext('2d');
             this.frameIndex = 0;
             this.lastCapture = -1e9;
+            this.offline = !!opts.offline;   // frames come from pushRGBA at exact 1/fps steps, however long each takes to draw
         } else {
             throw new Error('MP4 recording is not supported in this browser.');
         }
@@ -149,6 +155,32 @@ export class Recorder {
         this.sctx.drawImage(this.canvas, 0, 0, this.w, this.h);
         const ts = Math.round((now - this.startTime) * 1000);
         const frame = new VideoFrame(this.scratch, { timestamp: ts });
+        this.encoder.encode(frame, { keyFrame: this.frameIndex % (this.fps * 2) === 0 });
+        frame.close();
+        this.frameIndex++;
+    }
+
+    /** WebCodecs: encode one frame of RGBA pixels (rows top-down). Offline: timestamps step 1/fps and the encoder is
+     *  waited on (nothing dropped). Real time: throttled to the frame rate, dropped if the encoder falls behind. */
+    async pushRGBA(px, w, h) {
+        if (!this.active || this.mode !== 'wc') return;
+        let ts;
+        if (this.offline) {
+            ts = Math.round((this.frameIndex * 1e6) / this.fps);
+            while (this.encoder.encodeQueueSize > 2 && !this.encError) await new Promise((r) => setTimeout(r, 2));
+        } else {
+            const now = performance.now();
+            if (now - this.lastCapture < 1000 / this.fps - 2) return;
+            if (this.encoder.encodeQueueSize > 6) return;
+            this.lastCapture = now;
+            ts = Math.round((now - this.startTime) * 1000);
+        }
+        let frame;
+        try { frame = new VideoFrame(px, { format: 'RGBA', codedWidth: w, codedHeight: h, timestamp: ts }); }
+        catch (_) {   // older WebCodecs: go through a canvas
+            this.sctx.putImageData(new ImageData(new Uint8ClampedArray(px.buffer, px.byteOffset, w * h * 4), w, h), 0, 0);
+            frame = new VideoFrame(this.scratch, { timestamp: ts });
+        }
         this.encoder.encode(frame, { keyFrame: this.frameIndex % (this.fps * 2) === 0 });
         frame.close();
         this.frameIndex++;
