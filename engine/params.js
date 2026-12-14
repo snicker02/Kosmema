@@ -246,7 +246,7 @@ export function sections(app) {
         { id: 'd3Sway', label: 'Sway', value: 0, min: 0, max: 45, step: 0.5, unit: '°', rnd: [0, 20], keys: 'rock wobble orbit animate' },
         { id: 'd3SwaySpeed', label: 'Sway speed', value: 0.15, min: 0.02, max: 1, step: 0.01, unit: ' Hz' },
         { id: 'd3Reset', label: 'Reset 3D view', run() { app.reset3d(); } },
-        { id: 'd2Depth', label: '2D depth look', value: 0.6, min: 0, max: 1.5, step: 0.01, norand: true, keys: '3d extrude oblique flat view' },
+        { id: 'd2Depth', label: '2D depth look (3D brushes, repeats)', value: 0.6, min: 0, max: 1.5, step: 0.01, norand: true, keys: '3d extrude oblique flat view' },
         { id: 'd2Angle', label: '2D depth angle', value: 60, min: 0, max: 360, step: 1, unit: '°', norand: true }
       ]
     },

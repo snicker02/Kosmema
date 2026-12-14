@@ -148,7 +148,7 @@ function renderAll() {
   R.clear(R.art);
   L3.all = true;
   const e = env();
-  for (const st of orderedStrokes()) R.drawStamps(new StrokeGen(st, e).all(), e.S, blendOf(st), null, lensOf(st));
+  drawLayers2D(null, e, (st) => new StrokeGen(st, e).all());
   requestDraw();
 }
 function compositeOpts(forExport) {
@@ -317,7 +317,7 @@ function endStroke(nx, ny, p, time) {
   undoSt.push({ t: 'add', st: live.st }); redoSt = [];
   const lay = layerOf(live.st);
   live = null; dirty = true; syncHistory(); syncPolyButtons();
-  if (doc.strokes.some((x) => layerOf(x) > lay)) renderAll();   // a layer under others: redraw in layer order
+  if (doc.strokes.some((x) => layerOf(x) > lay) || Math.round(lyOf(lay).lyRepeat) > 0) renderAll();   // a layer under others, or one with repeats: redraw in layer order
 }
 function cancelStroke() {
   if (!live) return;
@@ -790,7 +790,7 @@ window.addEventListener('beforeunload', (e) => { if (dirty && doc.strokes.length
 function drawAllInto(target) {
   const e = env(target.w, target.h);
   if (livingRaf) R.setAnim(livingParams((performance.now() - livingT0) / 1000));   // export the frame on screen
-  for (const st of orderedStrokes()) R.drawStamps(new StrokeGen(st, e).all(), e.S, blendOf(st), target, lensOf(st));
+  drawLayers2D(target, e, (st) => new StrokeGen(st, e).all());
   R.setAnim(null);
 }
 
@@ -825,10 +825,7 @@ function renderLiving(t) {
   if (kit.get('view3d')) return;   // the 3D view draws each layer itself
   R.setAnim(livingParams(t));
   R.clear(R.art);
-  for (const st of orderedStrokes()) {
-    const stamps = st.live ? new StrokeGen(st, e).all() : keptStamps(st, e);   // the stroke being drawn is still changing
-    R.drawStamps(stamps, e.S, blendOf(st), null, lensOf(st));
-  }
+  drawLayers2D(null, e, (st) => (st.live ? new StrokeGen(st, e).all() : keptStamps(st, e)));   // the stroke being drawn is still changing
   R.setAnim(null);
   if (++livingN % 120 === 0) {   // let go of strokes that were undone or cleared
     const keep = new Set(doc.strokes);
@@ -1100,6 +1097,32 @@ function planeOutline(C) {   // a dashed frame round the layer you draw on
 function setOblique() {   // 2D: height drawn as an offset up and to the side (the "2D depth look")
   const a = (kit.get('d2Angle') * Math.PI) / 180, k = kit.get('d2Depth');
   R.obl = [Math.cos(a) * k, -Math.sin(a) * k];
+}
+// 2D: the layers in order. A layer with Repeats behind first gets its copies, drawn from a scratch image of the layer,
+// each pushed back along the 2D depth look direction (opposite to where height rises), scaled, turned and faded.
+let rep2d = null;
+function drawLayers2D(target, e, stampsOf) {
+  const t = target || R.art, list = orderedStrokes();
+  const D = Math.PI / 180, ma = Math.max(t.w, t.h), hx = t.w / ma, hy = t.h / ma, unit = Math.min(t.w, t.h);
+  const fogRgb = hexRgb(kit.get('bg')), fogK = kit.get('d3Fog');
+  let i = 0;
+  while (i < list.length) {
+    const n = layerOf(list[i]); let j = i;
+    while (j < list.length && layerOf(list[j]) === n) j++;
+    const group = list.slice(i, j), L = lyOf(n), reps = Math.round(L.lyRepeat);
+    if (reps > 0 && (R.obl[0] || R.obl[1] || L.lyScale !== 1 || L.lyTwist)) {
+      if (!rep2d || rep2d.w !== t.w || rep2d.h !== t.h) { if (rep2d) R.freeTarget(rep2d); rep2d = R.makeTarget(t.w, t.h); }
+      R.clear(rep2d);
+      for (const st of group) R.drawStamps(stampsOf(st), e.S, blendOf(st), rep2d, lensOf(st));
+      for (let k = reps; k >= 1; k--) {
+        const dx = -R.obl[0] * k * L.lyDepth * unit, dy = -R.obl[1] * k * L.lyDepth * unit;   // pixels, y down
+        const mvp = new Float32Array([1 / hx, 0, 0, 0, 0, -1 / hy, 0, 0, 0, 0, 0, 0, (2 * dx) / t.w, (2 * dy) / t.h, 0, 1]);
+        R.drawPlanes(t, t.w, t.h, [{ tex: rep2d.tex, z: 0, scale: Math.pow(L.lyScale, k), rot: k * L.lyTwist * D, a: Math.pow(1 - L.lyFade, k), fog: (fogK * k) / reps }], { mvp, half: [hx, hy], fog: fogRgb });
+      }
+    }
+    for (const st of group) R.drawStamps(stampsOf(st), e.S, blendOf(st), target, lensOf(st));
+    i = j;
+  }
 }
 function reset3d() {
   for (const k of ['d3Yaw', 'd3Pitch', 'd3Fov', 'd3Zoom']) { const p = kit.params[k]; if (p && p.def) kit.set(k, p.def.value); }
@@ -1724,12 +1747,12 @@ kit = SnickerKit.create({
     else if (LY_KEYS.includes(id) && !lySync) {   // edits the chosen layer's settings
       const n = +kit.get('layer') || 1;
       doc.layers[n] = Object.assign(lyOf(n), { [id]: v });
-      if (id === 'lyShow') renderAll();
+      if (id === 'lyShow' || !kit.get('view3d')) renderAll();   // 2D shows the repeats as offset copies
       dirty = true;
     }
     if (id === 'view3d') { document.body.classList.toggle('km-3d', !!v); L3.all = true; updateGuides(); hideHint(); if (v) kit.toast('3D view: draw on the dashed layer; turn the view with the hand tool, right-drag, Space-drag or two fingers'); else plane3d.innerHTML = ''; }
     if (/^(d3|ly)/.test(id) || id === 'view3d') requestDraw();
-    if (id === 'd2Depth' || id === 'd2Angle') { setOblique(); renderAll(); }
+    if (id === 'd2Depth' || id === 'd2Angle' || (id === 'd3Fog' && !kit.get('view3d'))) { setOblique(); renderAll(); }
     if (id === 'grid' || id === 'gridType' || id === 'gridSize' || id === 'gridSpokes' || id === 'gridShow' || id === 'symCx' || id === 'symCy') drawGridOverlay();
     if (id === 'grid' || id === 'guide') syncTopToggles();
     if (THUMB_KEYS.has(id)) { clearTimeout(thumbT); thumbT = setTimeout(queueThumbs, 250); }
@@ -1827,7 +1850,7 @@ var FIELD_RULES = {
   depthShade: (v) => v.depthSlices > 1, depthWaves: (v) => v.depthMode === 'wave', depthJit: (v) => v.depthSlices > 1 || v.depthMode === 'scatter',
   lyDepth: (v) => v.lyRepeat > 0, lyScale: (v) => v.lyRepeat > 0, lyTwist: (v) => v.lyRepeat > 0, lyFade: (v) => v.lyRepeat > 0,
   d3Face: (v) => !!v.view3d, d3Gap: (v) => !!v.view3d, d3Yaw: (v) => !!v.view3d, d3Pitch: (v) => !!v.view3d, d3Fov: (v) => !!v.view3d, d3Zoom: (v) => !!v.view3d,
-  d3Fog: (v) => !!v.view3d, d3Sway: (v) => !!v.view3d, d3SwaySpeed: (v) => !!v.view3d && v.d3Sway > 0, d3Reset: (v) => !!v.view3d,
+  d3Fog: (v) => !!v.view3d || v.lyRepeat > 0, d3Sway: (v) => !!v.view3d, d3SwaySpeed: (v) => !!v.view3d && v.d3Sway > 0, d3Reset: (v) => !!v.view3d,
   symCx: (v) => v.sym !== 'none' || (v.grid && v.gridType === 'polar'),
   symCy: (v) => v.sym !== 'none' || (v.grid && v.gridType === 'polar'),
   symCenter: (v) => v.sym !== 'none' || (v.grid && v.gridType === 'polar'),
