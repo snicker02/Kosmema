@@ -1,16 +1,16 @@
 // Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
 // A spiritual successor to Deco Sketch by Ben Guerrette. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { Renderer } from './engine/gl.js?v=3.1.1';
-import { StrokeGen, STROKE_KEYS, wallpaperLattice } from './engine/stamps.js?v=3.1.1';
-import { Photo, decodeImage } from './engine/photo.js?v=3.1.1';
-import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=3.1.1';
-import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=3.1.1';
-import { buildField, traceLines } from './engine/auto.js?v=3.1.1';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=3.1.1';
-import { hexRgb, rgbHex, hslRgb, clamp, mulberry32, SHAPES, SHAPE_GROUPS, WP_RECT } from './engine/util.js?v=3.1.1';
+import { Renderer } from './engine/gl.js?v=3.2.0';
+import { StrokeGen, STROKE_KEYS, wallpaperLattice } from './engine/stamps.js?v=3.2.0';
+import { Photo, decodeImage } from './engine/photo.js?v=3.2.0';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=3.2.0';
+import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=3.2.0';
+import { buildField, traceLines } from './engine/auto.js?v=3.2.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=3.2.0';
+import { hexRgb, rgbHex, hslRgb, clamp, mulberry32, SHAPES, SHAPE_GROUPS, WP_RECT } from './engine/util.js?v=3.2.0';
 
-const APP = 'Kosmema', VERSION = '3.1.1';
+const APP = 'Kosmema', VERSION = '3.2.0';
 const $ = (id) => document.getElementById(id);
 const gridOv = $('gridov');
 const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
@@ -33,7 +33,7 @@ try { R = new Renderer(cv); } catch (e) {
 }
 
 // ───────────────────────── document state ─────────────────────────
-const doc = { W: 2048, H: 2048, strokes: [] };
+const doc = { W: 2048, H: 2048, strokes: [], layers: {} };   // layers: per-layer settings (repeats, shown) by layer number
 let photo = null;
 let undoSt = [], redoSt = [];
 let tool = 'draw';
@@ -112,6 +112,7 @@ const easeOf = {
   pop: (t) => { const c1 = 1.9, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); }
 };
 function emitStamps(stamps, S, st) {
+  if (st && !lyOf(layerOf(st)).lyShow) return;   // drawing on a hidden layer: kept, not shown
   if (!stamps || !stamps.length) return;
   const blend = blendOf(st), lens = lensOf(st);
   if (!kit.get('grow') || blend === 'erase' || livingRaf) { R.drawStamps(stamps, S, blend, null, lens); return; }
@@ -145,8 +146,9 @@ function renderAll() {
   growing = [];
   if (livingRaf) { requestDraw(); return; }   // the living animation redraws everything each frame
   R.clear(R.art);
+  L3.all = true;
   const e = env();
-  for (const st of doc.strokes) R.drawStamps(new StrokeGen(st, e).all(), e.S, blendOf(st), null, lensOf(st));
+  for (const st of orderedStrokes()) R.drawStamps(new StrokeGen(st, e).all(), e.S, blendOf(st), null, lensOf(st));
   requestDraw();
 }
 function compositeOpts(forExport) {
@@ -165,6 +167,12 @@ function requestDraw() { if (!drawQueued) { drawQueued = true; requestAnimationF
 function drawNow() {
   drawQueued = false;
   if (R.lost) return;
+  if (kit.get('view3d')) {
+    draw3D(null, cv.width, cv.height, false);
+    if (liveRec) captureFrame();
+    if (kit.get('d3Sway') > 0 && !livingRaf) requestDraw();   // keep swaying
+    return;
+  }
   const o = compositeOpts(false);
   o.off = [view.ox, view.oy, view.z];
   R.composite(null, cv.width, cv.height, o);
@@ -218,7 +226,7 @@ function echoAnchor() {
 }
 function newStroke(extra) {
   const s = snapshot();
-  const st = Object.assign({ tool: tool === 'erase' ? 'erase' : 'draw', s, seed: (Math.random() * 4294967296) >>> 0, pts: [] }, extra);
+  const st = Object.assign({ tool: tool === 'erase' ? 'erase' : 'draw', s, seed: (Math.random() * 4294967296) >>> 0, pts: [], layer: +kit.get('layer') || 1 }, extra);
   if (s.cmode === 'next') { st.ci = colorIdx % 5; colorIdx++; }
   if (s.path === 'echo' && !st.poly) { const o = echoAnchor(); if (o) st.origin = o; }
   return st;
@@ -306,7 +314,9 @@ function endStroke(nx, ny, p, time) {
     preview = null; requestDraw();
   }
   undoSt.push({ t: 'add', st: live.st }); redoSt = [];
+  const lay = layerOf(live.st);
   live = null; dirty = true; syncHistory(); syncPolyButtons();
+  if (doc.strokes.some((x) => layerOf(x) > lay)) renderAll();   // a layer under others: redraw in layer order
 }
 function cancelStroke() {
   if (!live) return;
@@ -434,6 +444,7 @@ cv.addEventListener('pointerdown', (e) => {
     gesture = { type: 'pan', x: sx, y: sy };
     return;
   }
+  if (kit.get('view3d')) { gesture = { type: 'orbit', x: sx, y: sy, yaw: kit.get('d3Yaw'), pitch: kit.get('d3Pitch') }; return; }
   const [nx, ny] = toArt(sx, sy);
   if (tool === 'pick') { pickColor(sx, sy); gesture = null; return; }
   if (polyMode()) { gesture = { type: 'poly' }; polyPreview(nx, ny); return; }
@@ -452,11 +463,17 @@ cv.addEventListener('pointermove', (e) => {
     const [a, b] = [...pointers.values()];
     const d = Math.hypot(a.x - b.x, a.y - b.y) || 1, mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
     panBy(mx - gesture.mx, my - gesture.my);
-    zoomAt(mx, my, d / gesture.d);
+    if (kit.get('view3d')) kit.set('d3Zoom', clamp(kit.get('d3Zoom') * (d / gesture.d), 0.3, 3));
+    else zoomAt(mx, my, d / gesture.d);
     gesture.d = d; gesture.mx = mx; gesture.my = my;
     return;
   }
   if (gesture.type === 'pan') { panBy(sx - gesture.x, sy - gesture.y); gesture.x = sx; gesture.y = sy; p.x = sx; p.y = sy; return; }
+  if (gesture.type === 'orbit') {   // 3D view: drag turns and tilts
+    kit.set('d3Yaw', clamp(gesture.yaw + ((sx - gesture.x) / cv.width) * 200, -80, 80));
+    kit.set('d3Pitch', clamp(gesture.pitch + ((sy - gesture.y) / cv.height) * 200, -80, 80));
+    return;
+  }
   p.x = sx; p.y = sy;
   if (gesture.type === 'poly') { polyPreview(...toArt(sx, sy)); return; }
   if (gesture.type === 'draw' && live) {
@@ -476,6 +493,7 @@ function pointerEnd(e) {
   if (gesture.type === 'pinch') { if (pointers.size === 0) gesture = null; else gesture = { type: 'idle' }; return; }
   if (gesture.type === 'idle') { if (pointers.size === 0) gesture = null; return; }
   if (gesture.type === 'pan') { gesture = null; return; }
+  if (gesture.type === 'orbit') { kit.commit(); gesture = null; return; }
   const [sx, sy] = toScreen(e), [nx, ny] = toArt(sx, sy);
   if (gesture.type === 'poly') {
     preview = null;
@@ -491,6 +509,7 @@ cv.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') curs
 cv.addEventListener('wheel', (e) => {
   e.preventDefault();
   const [sx, sy] = toScreen(e);
+  if (kit.get('view3d')) { const dy3 = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY; kit.set('d3Zoom', clamp(kit.get('d3Zoom') * Math.exp(-dy3 * 0.0015), 0.3, 3)); return; }
   if (e.ctrlKey || e.metaKey || !e.shiftKey) {
     const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
     zoomAt(sx, sy, Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0015)));
@@ -724,7 +743,8 @@ function saveDrawing() {
     app: APP, kind: 'drawing', version: VERSION,
     canvas: { shape: kit.get('canvasShape'), res: kit.get('canvasRes'), bg: kit.get('bg'), photoA: kit.get('photoA'), photoExp: kit.get('photoExp') },
     strokes: doc.strokes.map((s) => Object.assign({ tool: s.tool, s: s.s, seed: s.seed, pts: s.pts, poly: !!s.poly, closed: !!s.closed },
-      s.origin ? { origin: s.origin } : {}, s.ci != null ? { ci: s.ci } : {})),
+      s.origin ? { origin: s.origin } : {}, s.ci != null ? { ci: s.ci } : {}, (s.layer || 1) !== 1 ? { layer: s.layer } : {})),
+    layers: doc.layers,
     photo: photo ? photo.dataURL() : null
   };
   download(new Blob([JSON.stringify(data)], { type: 'application/json' }), APP + ' drawing.json');
@@ -736,7 +756,8 @@ async function loadDrawing(j) {
   stopReplay();
   const strokes = j.strokes.filter((s) => s && s.s && Array.isArray(s.pts) && s.pts.length >= 4).map((s) => ({
     tool: s.tool === 'erase' ? 'erase' : 'draw', s: Object.assign({}, BRUSH_DEFAULTS, s.s), seed: s.seed >>> 0, pts: s.pts.map(Number), poly: !!s.poly, closed: !!s.closed,
-    origin: Array.isArray(s.origin) && s.origin.length === 2 ? s.origin.map(Number) : undefined, ci: s.ci != null ? s.ci | 0 : undefined
+    origin: Array.isArray(s.origin) && s.origin.length === 2 ? s.origin.map(Number) : undefined, ci: s.ci != null ? s.ci | 0 : undefined,
+    layer: Math.min(8, Math.max(1, s.layer | 0 || 1))
   }));
   photo = null; R.clearPhoto();
   if (j.photo) {
@@ -751,6 +772,8 @@ async function loadDrawing(j) {
   loading = false;
   undoSt.push({ t: 'clear', prev: doc.strokes.slice() }); redoSt = [];
   doc.strokes = strokes; curPoly = null; echoBreak = strokes.length;
+  doc.layers = j.layers && typeof j.layers === 'object' ? j.layers : {};
+  loadLayerFields();
   rebuildCanvas(); syncHistory(); hideHint();
   dirty = false;
   kit.toast('Opened drawing: ' + strokes.length + ' strokes');
@@ -761,7 +784,7 @@ window.addEventListener('beforeunload', (e) => { if (dirty && doc.strokes.length
 function drawAllInto(target) {
   const e = env(target.w, target.h);
   if (livingRaf) R.setAnim(livingParams((performance.now() - livingT0) / 1000));   // export the frame on screen
-  for (const st of doc.strokes) R.drawStamps(new StrokeGen(st, e).all(), e.S, blendOf(st), target, lensOf(st));
+  for (const st of orderedStrokes()) R.drawStamps(new StrokeGen(st, e).all(), e.S, blendOf(st), target, lensOf(st));
   R.setAnim(null);
 }
 
@@ -793,9 +816,10 @@ function keptStamps(st, e) {
 }
 function renderLiving(t) {
   const e = env();
+  if (kit.get('view3d')) return;   // the 3D view draws each layer itself
   R.setAnim(livingParams(t));
   R.clear(R.art);
-  for (const st of doc.strokes) {
+  for (const st of orderedStrokes()) {
     const stamps = st.live ? new StrokeGen(st, e).all() : keptStamps(st, e);   // the stroke being drawn is still changing
     R.drawStamps(stamps, e.S, blendOf(st), null, lensOf(st));
   }
@@ -839,13 +863,109 @@ async function recordLoop() {
   kit.toast('Recording one ' + L + ' s loop');
 }
 async function renderBlob(w, h, mime, q) {
-  const px = R.renderPixels(w, h, drawAllInto, compositeOpts(true));
+  let px;
+  if (kit.get('view3d')) {   // export what the 3D view shows
+    const t = R.makeTarget(w, h);
+    try { draw3D(t, w, h, true); px = R.read(t); } finally { R.freeTarget(t); }
+  } else px = R.renderPixels(w, h, drawAllInto, compositeOpts(true));
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer), w, h), 0, 0);
   const blob = await new Promise((res) => c.toBlob(res, mime, q));
   requestDraw();
   return blob;
+}
+
+// ───────────────────────── layers + 3D view ─────────────────────────
+// Each stroke sits on a layer (1 back … 8 front). In 2D the layers stack in order; in the 3D view each layer is a
+// plane, spaced by Layer gap, and can have copies of itself repeated behind it (spacing, scale, twist, fade).
+const LY_KEYS = ['lyShow', 'lyRepeat', 'lyDepth', 'lyScale', 'lyTwist', 'lyFade'];
+const LY_DEF = { lyShow: true, lyRepeat: 0, lyDepth: 0.06, lyScale: 1, lyTwist: 0, lyFade: 0.15 };
+function layerOf(st) { return st.layer || 1; }
+function lyOf(n) { return Object.assign({}, LY_DEF, doc.layers[n] || {}); }
+function orderedStrokes() {
+  return doc.strokes.map((st, i) => [st, i]).filter((a) => lyOf(layerOf(a[0])).lyShow)
+    .sort((a, b) => layerOf(a[0]) - layerOf(b[0]) || a[1] - b[1]).map((a) => a[0]);
+}
+var lySync = false;
+function loadLayerFields() {   // show the chosen layer's settings
+  lySync = true;
+  const L = lyOf(+kit.get('layer') || 1);
+  for (const k of LY_KEYS) kit.set(k, L[k]);
+  lySync = false;
+}
+const L3 = { tex: new Map(), sig: new Map(), all: true };
+function layerSize() {
+  const k = Math.min(1, 2048 / Math.max(R.art.w, R.art.h));
+  return [Math.max(2, Math.round(R.art.w * k)), Math.max(2, Math.round(R.art.h * k))];
+}
+function refreshLayers() {   // (re)draw a layer texture when its strokes changed; returns the visible layers in order
+  const groups = new Map();
+  for (const st of doc.strokes) { const n = layerOf(st); if (!groups.has(n)) groups.set(n, []); groups.get(n).push(st); }
+  const used = [...groups.keys()].filter((n) => lyOf(n).lyShow).sort((a, b) => a - b);
+  for (const [n, t] of L3.tex) if (!used.includes(n)) { R.freeTarget(t); L3.tex.delete(n); L3.sig.delete(n); }
+  const [w, h] = layerSize();
+  for (const n of used) {
+    const list = groups.get(n);
+    let sig = list.length + ':';
+    for (const st of list) sig += st.pts.length + ',' + st.seed + ';';
+    let t = L3.tex.get(n);
+    if (!t || t.w !== w || t.h !== h) { if (t) R.freeTarget(t); t = R.makeTarget(w, h); L3.tex.set(n, t); L3.sig.delete(n); }
+    if (L3.all || livingRaf || L3.sig.get(n) !== sig) {
+      R.clear(t);
+      const e = env(w, h);
+      if (livingRaf) R.setAnim(livingParams((performance.now() - livingT0) / 1000));
+      for (const st of list) R.drawStamps(livingRaf && !st.live ? keptStamps(st, e) : new StrokeGen(st, e).all(), e.S, blendOf(st), t, lensOf(st));
+      R.setAnim(null);
+      L3.sig.set(n, sig);
+    }
+  }
+  L3.all = false;
+  return used;
+}
+function mat4mul(a, b) {   // column-major 4×4: a·b
+  const o = new Float32Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+    let v = 0;
+    for (let k = 0; k < 4; k++) v += a[k * 4 + r] * b[c * 4 + k];
+    o[c * 4 + r] = v;
+  }
+  return o;
+}
+function draw3D(target, w, h, forExport) {
+  const o = compositeOpts(forExport), aw = R.art.w, ah = R.art.h, zf = Math.max(w / aw, h / ah);
+  o.artOn = false; o.off = [(w - aw * zf) / 2, (h - ah * zf) / 2, zf];   // paper (and photo) fill the frame
+  R.composite(target, w, h, o);
+  const used = refreshLayers();
+  if (!used.length) return;
+  const D = Math.PI / 180, t = performance.now() / 1000;
+  const yaw = (kit.get('d3Yaw') + kit.get('d3Sway') * Math.sin(t * 2 * Math.PI * kit.get('d3SwaySpeed'))) * D, pitch = kit.get('d3Pitch') * D;
+  const hx = aw / Math.max(aw, ah), hy = ah / Math.max(aw, ah), asp = w / h;
+  const f = 1 / Math.tan((kit.get('d3Fov') * D) / 2), dist = (f * Math.max(hy, hx / asp) * 1.08) / kit.get('d3Zoom');
+  const near = 0.02, far = dist + 60;
+  const P = new Float32Array([f / asp, 0, 0, 0, 0, target ? -f : f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, (2 * far * near) / (near - far), 0]);
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const Ry = new Float32Array([cy, 0, -sy, 0, 0, 1, 0, 0, sy, 0, cy, 0, 0, 0, 0, 1]);
+  const Rx = new Float32Array([1, 0, 0, 0, 0, cp, sp, 0, 0, -sp, cp, 0, 0, 0, 0, 1]);
+  const T = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -dist, 1]);
+  // planes: each layer at its depth, its repeats behind it; centred so the stack turns about its middle
+  const gap = kit.get('d3Gap'), planes = [];
+  used.forEach((n, i) => {
+    const L = lyOf(n), z0 = -(used.length - 1 - i) * gap, tex = L3.tex.get(n).tex;
+    for (let k = Math.round(L.lyRepeat); k >= 0; k--) {
+      planes.push({ tex, z: z0 - k * L.lyDepth, scale: Math.pow(L.lyScale, k), rot: k * L.lyTwist * D, a: Math.pow(1 - L.lyFade, k) });
+    }
+  });
+  let z0 = Infinity, z1 = -Infinity;
+  for (const q of planes) { z0 = Math.min(z0, q.z); z1 = Math.max(z1, q.z); }
+  const mid = (z0 + z1) / 2, fogK = kit.get('d3Fog');
+  for (const q of planes) { q.fog = z1 > z0 ? (fogK * (z1 - q.z)) / (z1 - z0) : 0; q.z -= mid; }
+  planes.sort((a, b) => a.z - b.z);   // far to near (the camera stays in front: turn and tilt stop at ±80°)
+  R.drawPlanes(target, w, h, planes, { mvp: mat4mul(P, mat4mul(T, mat4mul(Rx, Ry))), half: [hx, hy], fog: hexRgb(kit.get('bg')) });
+}
+function reset3d() {
+  for (const k of ['d3Yaw', 'd3Pitch', 'd3Fov', 'd3Zoom']) { const p = kit.params[k]; if (p && p.def) kit.set(k, p.def.value); }
+  kit.commit();
 }
 
 // ───────────────────────── replay + video ─────────────────────────
@@ -861,6 +981,13 @@ function recSize() {
 }
 function captureFrame() {
   if (!rec.active || !recTarget) return;
+  if (kit.get('view3d')) {
+    draw3D(recTarget, recTarget.w, recTarget.h, true);
+    const px3 = R.read(recTarget);
+    recCtx.putImageData(new ImageData(new Uint8ClampedArray(px3.buffer), recTarget.w, recTarget.h), 0, 0);
+    rec.onFrame();
+    return;
+  }
   const o = compositeOpts(true), k = recTarget.w / R.art.w, now = performance.now();
   o.off = [0, 0, k];
   R.composite(recTarget, recTarget.w, recTarget.h, o);
@@ -1411,7 +1538,7 @@ async function autoGenerate() {
 // ───────────────────────── kit ─────────────────────────
 const appApi = {
   buildPicker, setTool, randomSwatches, openFile, removePhoto, clearDrawing, saveDrawing,
-  replay, recordLive, recordLoop, autoGenerate,
+  replay, recordLive, recordLoop, autoGenerate, reset3d,
   chooseAutoBrushes() { kit.openSection('brushes', true); setMarkMode(true); },
   autoBrushSummary() { const [y, n] = markCounts(null); return y + ' ✓ · ' + n + ' ✕'; }
 };
@@ -1455,6 +1582,15 @@ kit = SnickerKit.create({
     else if (id === 'path') { if (v !== 'poly') endPoly(); syncPolyButtons(); }
     else if (id === 'sym' || id === 'symN' || id === 'symCx' || id === 'symCy' || id === 'symGuide' || /^wp/.test(id)) updateGuides();
     if (id === 'living' && !loading) { if (v) startLiving(); else stopLiving(); }
+    if (id === 'layer') loadLayerFields();
+    else if (LY_KEYS.includes(id) && !lySync) {   // edits the chosen layer's settings
+      const n = +kit.get('layer') || 1;
+      doc.layers[n] = Object.assign(lyOf(n), { [id]: v });
+      if (id === 'lyShow') renderAll();
+      dirty = true;
+    }
+    if (id === 'view3d') { document.body.classList.toggle('km-3d', !!v); L3.all = true; updateGuides(); hideHint(); if (v) kit.toast('3D view: drag to turn, wheel or pinch to zoom. Turn it off to draw.'); }
+    if (/^(d3|ly)/.test(id) || id === 'view3d') requestDraw();
     if (id === 'grid' || id === 'gridType' || id === 'gridSize' || id === 'gridSpokes' || id === 'gridShow' || id === 'symCx' || id === 'symCy') drawGridOverlay();
     if (id === 'grid' || id === 'guide') syncTopToggles();
     if (THUMB_KEYS.has(id)) { clearTimeout(thumbT); thumbT = setTimeout(queueThumbs, 250); }
@@ -1548,6 +1684,9 @@ var FIELD_RULES = {
   wpAspect: (v) => v.sym === 'wallpaper' && WP_RECT.includes(v.wpGroup),
   liveSpin: (v) => !!v.living, livePulse: (v) => !!v.living, liveTwinkle: (v) => !!v.living, liveHue: (v) => !!v.living,
   liveSpeed: (v) => !!v.living, liveVary: (v) => !!v.living, liveLoop: (v) => !!v.living,
+  lyDepth: (v) => v.lyRepeat > 0, lyScale: (v) => v.lyRepeat > 0, lyTwist: (v) => v.lyRepeat > 0, lyFade: (v) => v.lyRepeat > 0,
+  d3Gap: (v) => !!v.view3d, d3Yaw: (v) => !!v.view3d, d3Pitch: (v) => !!v.view3d, d3Fov: (v) => !!v.view3d, d3Zoom: (v) => !!v.view3d,
+  d3Fog: (v) => !!v.view3d, d3Sway: (v) => !!v.view3d, d3SwaySpeed: (v) => !!v.view3d && v.d3Sway > 0, d3Reset: (v) => !!v.view3d,
   symCx: (v) => v.sym !== 'none' || (v.grid && v.gridType === 'polar'),
   symCy: (v) => v.sym !== 'none' || (v.grid && v.gridType === 'polar'),
   symCenter: (v) => v.sym !== 'none' || (v.grid && v.gridType === 'polar'),
@@ -1602,6 +1741,8 @@ function syncFields() {
 }
 syncFields();
 if (kit.get('living')) startLiving();
+loadLayerFields();
+document.body.classList.toggle('km-3d', !!kit.get('view3d'));
 
 for (const [id, label, tip, icon] of TOOL_DEFS) {
   const b = document.createElement('button');

@@ -118,3 +118,7 @@ body.tabbed .km-dicerow { display: flex; }
 }
 body.tabbed .km-rec { top: 6px; }
 body.tabbed .km-brushes { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
+
+/* 3D view: the 2D guides, grid and brush cursor don't apply */
+body.km-3d #guides, body.km-3d #gridov, body.km-3d #cursor { display: none !important; }
+body.km-3d #gl { cursor: grab; }
