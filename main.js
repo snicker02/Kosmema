@@ -1,16 +1,16 @@
 // Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
 // A spiritual successor to Deco Sketch by Ben Guerrette. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { Renderer } from './engine/gl.js?v=3.6.0';
-import { StrokeGen, STROKE_KEYS, wallpaperLattice } from './engine/stamps.js?v=3.6.0';
-import { Photo, decodeImage } from './engine/photo.js?v=3.6.0';
-import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=3.6.0';
-import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=3.6.0';
-import { buildField, traceLines } from './engine/auto.js?v=3.6.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=3.6.0';
-import { hexRgb, rgbHex, hslRgb, clamp, mulberry32, SHAPES, SHAPE_GROUPS, WP_RECT } from './engine/util.js?v=3.6.0';
+import { Renderer } from './engine/gl.js?v=3.7.0';
+import { StrokeGen, STROKE_KEYS, wallpaperLattice } from './engine/stamps.js?v=3.7.0';
+import { Photo, decodeImage } from './engine/photo.js?v=3.7.0';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=3.7.0';
+import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=3.7.0';
+import { buildField, traceLines } from './engine/auto.js?v=3.7.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=3.7.0';
+import { hexRgb, rgbHex, hslRgb, clamp, mulberry32, SHAPES, SHAPE_GROUPS, WP_RECT } from './engine/util.js?v=3.7.0';
 
-const APP = 'Kosmema', VERSION = '3.6.0';
+const APP = 'Kosmema', VERSION = '3.7.0';
 const $ = (id) => document.getElementById(id);
 const gridOv = $('gridov');
 const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
@@ -437,7 +437,7 @@ cv.addEventListener('pointerdown', (e) => {
   }
   if (pointers.size > 2) return;
   if (kit.get('view3d') && (tool === 'pan' || e.button === 1 || e.button === 2 || spaceDown)) {   // 3D: these turn the view
-    gesture = { type: 'orbit', x: sx, y: sy, yaw: kit.get('d3Yaw'), pitch: kit.get('d3Pitch') }; return;
+    gesture = { type: 'orbit', x: sx, y: sy, yaw: kit.get('d3Yaw'), pitch: kit.get('d3Pitch'), roll: kit.get('d3Roll') }; return;
   }
   if (tool === 'pan' || e.button === 1 || e.button === 2 || spaceDown) {
     const now = performance.now();
@@ -464,19 +464,19 @@ cv.addEventListener('pointermove', (e) => {
   if (gesture.type === 'pinch') {
     p.x = sx; p.y = sy;
     const [a, b] = [...pointers.values()];
-    const d = Math.hypot(a.x - b.x, a.y - b.y) || 1, mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-    if (kit.get('view3d')) {   // 3D: two fingers turn (move) and zoom (pinch)
-      kit.set('d3Yaw', clamp(kit.get('d3Yaw') + ((mx - gesture.mx) / cv.width) * 200, -80, 80));
-      kit.set('d3Pitch', clamp(kit.get('d3Pitch') + ((my - gesture.my) / cv.height) * 200, -80, 80));
+    const d = Math.hypot(a.x - b.x, a.y - b.y) || 1, mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, ang = Math.atan2(b.y - a.y, b.x - a.x);
+    if (kit.get('view3d')) {   // 3D: two fingers turn and tilt (move), zoom (pinch) and roll (twist)
+      orbitBy(kit.get('d3Yaw'), kit.get('d3Pitch'), (mx - gesture.mx) / cv.width, (my - gesture.my) / cv.height);
       kit.set('d3Zoom', clamp(kit.get('d3Zoom') * (d / gesture.d), 0.3, 3));
+      if (gesture.ang != null) kit.set('d3Roll', wrap180(kit.get('d3Roll') - (wrap180(((ang - gesture.ang) * 180) / Math.PI))));
     } else { panBy(mx - gesture.mx, my - gesture.my); zoomAt(mx, my, d / gesture.d); }
-    gesture.d = d; gesture.mx = mx; gesture.my = my;
+    gesture.d = d; gesture.mx = mx; gesture.my = my; gesture.ang = ang;
     return;
   }
   if (gesture.type === 'pan') { panBy(sx - gesture.x, sy - gesture.y); gesture.x = sx; gesture.y = sy; p.x = sx; p.y = sy; return; }
-  if (gesture.type === 'orbit') {   // 3D view: drag turns and tilts
-    kit.set('d3Yaw', clamp(gesture.yaw + ((sx - gesture.x) / cv.width) * 200, -80, 80));
-    kit.set('d3Pitch', clamp(gesture.pitch + ((sy - gesture.y) / cv.height) * 200, -80, 80));
+  if (gesture.type === 'orbit') {   // 3D view: drag turns and tilts all the way round; with Shift, a sideways drag rolls
+    if (e.shiftKey) kit.set('d3Roll', wrap180(gesture.roll + ((sx - gesture.x) / cv.width) * 200));
+    else orbitBy(gesture.yaw, gesture.pitch, (sx - gesture.x) / cv.width, (sy - gesture.y) / cv.height);
     return;
   }
   p.x = sx; p.y = sy;
@@ -763,7 +763,7 @@ async function loadDrawing(j) {
     tool: s.tool === 'erase' ? 'erase' : 'draw', s: Object.assign({}, BRUSH_DEFAULTS, s.s), seed: s.seed >>> 0, pts: s.pts.map(Number), poly: !!s.poly, closed: !!s.closed,
     origin: Array.isArray(s.origin) && s.origin.length === 2 ? s.origin.map(Number) : undefined, ci: s.ci != null ? s.ci | 0 : undefined,
     layer: Math.min(8, Math.max(1, s.layer | 0 || 1)),
-    plane: s.plane && isFinite(s.plane.yaw) ? { yaw: +s.plane.yaw, pitch: +s.plane.pitch || 0, z: +s.plane.z || 0 } : undefined
+    plane: s.plane && isFinite(s.plane.yaw) ? Object.assign({ yaw: +s.plane.yaw, pitch: +s.plane.pitch || 0, z: +s.plane.z || 0 }, s.plane.roll ? { roll: +s.plane.roll } : {}) : undefined
   }));
   photo = null; R.clearPhoto();
   if (j.photo) {
@@ -930,6 +930,14 @@ function refreshLayers(used) {   // (re)draw a layer texture when its strokes ch
   }
   L3.all = false;
 }
+function wrap180(a) { return ((((a + 180) % 360) + 360) % 360) - 180; }
+function rotZ(deg) { const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a); return new Float32Array([c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]); }
+// 3D view: turn and tilt by a drag (dx, dy as fractions of the view). Past straight up or down the turn runs the other way, so a drag still follows the hand.
+function orbitBy(yaw0, pitch0, dx, dy) {
+  const flip = Math.abs(wrap180(pitch0)) > 90 ? -1 : 1;
+  kit.set('d3Yaw', wrap180(yaw0 + dx * 200 * flip));
+  kit.set('d3Pitch', wrap180(pitch0 + dy * 200));
+}
 function mat4mul(a, b) {   // column-major 4×4: a·b
   const o = new Float32Array(16);
   for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
@@ -952,6 +960,7 @@ function cam3d(w, h, flip) {
   const Ry = new Float32Array([cy, 0, -sy, 0, 0, 1, 0, 0, sy, 0, cy, 0, 0, 0, 0, 1]);
   const Rx = new Float32Array([1, 0, 0, 0, 0, cp, sp, 0, 0, -sp, cp, 0, 0, 0, 0, 1]);
   const T = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -dist, 1]);
+  const Rz = rotZ(kit.get('d3Roll'));
   const gap = kit.get('d3Gap'), planes = [], layerZ = new Map();
   used.forEach((n, i) => {
     const L = lyOf(n), z0 = -(used.length - 1 - i) * gap;
@@ -965,8 +974,8 @@ function cam3d(w, h, flip) {
   const mid = planes.length ? (z0 + z1) / 2 : 0, fogK = kit.get('d3Fog');
   for (const q of planes) { q.fog = z1 > z0 ? (fogK * (z1 - q.z)) / (z1 - z0) : 0; q.z -= mid; }
   for (const [n, z] of layerZ) layerZ.set(n, z - mid);
-  planes.sort((a, b) => a.z - b.z);   // far to near (the camera stays in front: turn and tilt stop at ±80°)
-  return { used, planes, layerZ, hx, hy, mvp: mat4mul(P, mat4mul(T, mat4mul(Rx, Ry))) };
+  planes.sort((a, b) => a.z - b.z);   // (draw3D re-sorts everything by distance from the camera, so any angle works)
+  return { used, planes, layerZ, hx, hy, mvp: mat4mul(P, mat4mul(T, mat4mul(Rz, mat4mul(Rx, Ry)))) };
 }
 function draw3D(target, w, h, forExport) {
   const o = compositeOpts(forExport), aw = R.art.w, ah = R.art.h, zf = Math.max(w / aw, h / ah);
@@ -1001,20 +1010,20 @@ function draw3D(target, w, h, forExport) {
 // a sheet facing the view as it is now, at the depth of the layer being drawn on
 function facingPlane() {
   const C = cam3d(cv.width, cv.height, false);
-  return { yaw: kit.get('d3Yaw'), pitch: kit.get('d3Pitch'), z: C.layerZ.get(+kit.get('layer') || 1) || 0 };
+  return { yaw: kit.get('d3Yaw'), pitch: kit.get('d3Pitch'), roll: kit.get('d3Roll'), z: C.layerZ.get(+kit.get('layer') || 1) || 0 };
 }
 // one repeat of a sheet: pushed back by dz, scaled and turned in its own plane (matches the layer planes)
 function repeatModel(dz, sc, turnDeg) {
   const a = (turnDeg * Math.PI) / 180, c = Math.cos(a) * sc, s = Math.sin(a) * sc;
   return new Float32Array([c, s, 0, 0, -s, c, 0, 0, 0, 0, sc, 0, 0, 0, dz, 1]);
 }
-function planeModel(pl) {   // Ry(-yaw)·Rx(-pitch)·T(0, 0, z): the sheet turned to face a camera at (yaw, pitch)
+function planeModel(pl) {   // Ry(-yaw)·Rx(-pitch)·Rz(-roll)·T(0, 0, z): the sheet turned to face a camera at (yaw, pitch, roll)
   const D = Math.PI / 180, y = -pl.yaw * D, p = -pl.pitch * D;
   const cy = Math.cos(y), sy = Math.sin(y), cp = Math.cos(p), sp = Math.sin(p);
   const Ry = new Float32Array([cy, 0, -sy, 0, 0, 1, 0, 0, sy, 0, cy, 0, 0, 0, 0, 1]);
   const Rx = new Float32Array([1, 0, 0, 0, 0, cp, sp, 0, 0, -sp, cp, 0, 0, 0, 0, 1]);
   const T = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, pl.z || 0, 1]);
-  return mat4mul(Ry, mat4mul(Rx, T));
+  return mat4mul(Ry, mat4mul(Rx, mat4mul(rotZ(-(pl.roll || 0)), T)));   // undoes the camera's roll too, so the sheet sits square to the screen
 }
 function drawFacingStroke(st, M, C, target, w, h, alpha = 1, fog = null) {
   const e = env();
@@ -1061,12 +1070,12 @@ function draw3DStrokes(q, C, target, w, h, fogRgb) {   // q: one layer sheet or 
 // the plane of the layer being drawn on, as a homography: (u, v, 1) in [-1, 1]² → clip (x, y, w)
 function drawPlaneNow() {   // the sheet new strokes land on: the stroke in progress, a sheet facing the view, or the layer
   if (live && live.st.plane) return live.st.plane;
-  if (kit.get('d3Face')) return { yaw: kit.get('d3Yaw'), pitch: kit.get('d3Pitch'), z: null };
+  if (kit.get('d3Face')) return { yaw: kit.get('d3Yaw'), pitch: kit.get('d3Pitch'), roll: kit.get('d3Roll'), z: null };
   return null;
 }
 function layerH(C) {
   const pl = drawPlaneNow(), lz = C.layerZ.get(+kit.get('layer') || 1) || 0;
-  const m = pl ? mat4mul(C.mvp, planeModel({ yaw: pl.yaw, pitch: pl.pitch, z: pl.z == null ? lz : pl.z })) : C.mvp, z = pl ? 0 : lz;
+  const m = pl ? mat4mul(C.mvp, planeModel({ yaw: pl.yaw, pitch: pl.pitch, roll: pl.roll, z: pl.z == null ? lz : pl.z })) : C.mvp, z = pl ? 0 : lz;
   const col = (x, y, zz, ww) => [0, 1, 3].map((r) => m[r] * x + m[4 + r] * y + m[8 + r] * zz + m[12 + r] * ww);
   return [col(C.hx, 0, 0, 0), col(0, C.hy, 0, 0), col(0, 0, z, 1)];   // columns
 }
@@ -1125,7 +1134,7 @@ function drawLayers2D(target, e, stampsOf) {
   }
 }
 function reset3d() {
-  for (const k of ['d3Yaw', 'd3Pitch', 'd3Fov', 'd3Zoom']) { const p = kit.params[k]; if (p && p.def) kit.set(k, p.def.value); }
+  for (const k of ['d3Yaw', 'd3Pitch', 'd3Roll', 'd3Fov', 'd3Zoom']) { const p = kit.params[k]; if (p && p.def) kit.set(k, p.def.value); }
   kit.commit();
 }
 
@@ -1750,7 +1759,7 @@ kit = SnickerKit.create({
       if (id === 'lyShow' || !kit.get('view3d')) renderAll();   // 2D shows the repeats as offset copies
       dirty = true;
     }
-    if (id === 'view3d') { document.body.classList.toggle('km-3d', !!v); L3.all = true; updateGuides(); hideHint(); if (v) kit.toast('3D view: draw on the dashed layer; turn the view with the hand tool, right-drag, Space-drag or two fingers'); else plane3d.innerHTML = ''; }
+    if (id === 'view3d') { document.body.classList.toggle('km-3d', !!v); L3.all = true; updateGuides(); hideHint(); if (v) kit.toast('3D view: draw on the dashed layer; turn the view all the way round with the hand tool, right-drag, Space-drag or two fingers (Shift-drag or a two-finger twist rolls)'); else plane3d.innerHTML = ''; }
     if (/^(d3|ly)/.test(id) || id === 'view3d') requestDraw();
     if (id === 'd2Depth' || id === 'd2Angle' || (id === 'd3Fog' && !kit.get('view3d'))) { setOblique(); renderAll(); }
     if (id === 'grid' || id === 'gridType' || id === 'gridSize' || id === 'gridSpokes' || id === 'gridShow' || id === 'symCx' || id === 'symCy') drawGridOverlay();
@@ -1849,7 +1858,7 @@ var FIELD_RULES = {
   depthHeight: (v) => v.depthMode !== 'flat' || v.depthSlices > 1, depthShrink: (v) => v.depthSlices > 1, depthTwist: (v) => v.depthSlices > 1,
   depthShade: (v) => v.depthSlices > 1, depthWaves: (v) => v.depthMode === 'wave', depthJit: (v) => v.depthSlices > 1 || v.depthMode === 'scatter',
   lyDepth: (v) => v.lyRepeat > 0, lyScale: (v) => v.lyRepeat > 0, lyTwist: (v) => v.lyRepeat > 0, lyFade: (v) => v.lyRepeat > 0,
-  d3Face: (v) => !!v.view3d, d3Gap: (v) => !!v.view3d, d3Yaw: (v) => !!v.view3d, d3Pitch: (v) => !!v.view3d, d3Fov: (v) => !!v.view3d, d3Zoom: (v) => !!v.view3d,
+  d3Face: (v) => !!v.view3d, d3Gap: (v) => !!v.view3d, d3Yaw: (v) => !!v.view3d, d3Pitch: (v) => !!v.view3d, d3Roll: (v) => !!v.view3d, d3Fov: (v) => !!v.view3d, d3Zoom: (v) => !!v.view3d,
   d3Fog: (v) => !!v.view3d || v.lyRepeat > 0, d3Sway: (v) => !!v.view3d, d3SwaySpeed: (v) => !!v.view3d && v.d3Sway > 0, d3Reset: (v) => !!v.view3d,
   symCx: (v) => v.sym !== 'none' || (v.grid && v.gridType === 'polar'),
   symCy: (v) => v.sym !== 'none' || (v.grid && v.gridType === 'polar'),
