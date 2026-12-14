@@ -79,6 +79,8 @@ uniform float u_lensAmt;
 uniform vec4 u_pm;      // photo uv = canvas uv * pm.xy + pm.zw
 uniform vec2 u_tres;    // size in pixels of the layer the stamp positions refer to
 uniform float u_glow;   // glow strength for this stroke (0 = off)
+uniform float u_a3;     // 3D view: opacity of this copy (layer repeats fade)
+uniform vec4 u_fog3;    // 3D view: paper colour and how far this copy fades toward it
 const float PI = 3.14159265;
 
 float dot2(vec2 v) { return dot(v, v); }
@@ -504,7 +506,8 @@ void main() {
   vec3 gcol = wl > 0.0 ? col * vE.y : fcol;
   pm += gcol * ga * (1.0 - a);
   a += ga * (1.0 - a);
-  gl_FragColor = vec4(pm, a) * vC.a;
+  pm = mix(pm, u_fog3.rgb * a, u_fog3.a);
+  gl_FragColor = vec4(pm, a) * (vC.a * u_a3);
 }`;
 
 // full-screen composite: paper colour, photo, art layer (premultiplied), pasteboard around it

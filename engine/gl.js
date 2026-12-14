@@ -190,6 +190,9 @@ export class Renderer {
     gl.uniform1f(P.u.u_on3, c3 ? 1 : 0);
     if (c3) { gl.uniformMatrix4fv(P.u.u_mvp3, false, c3.mvp); gl.uniform4f(P.u.u_pl3, c3.hx, c3.hy, c3.z, c3.wpp); gl.uniform2f(P.u.u_art3, tres[0], tres[1]); }
     gl.uniform2f(P.u.u_obl, this.obl[0], this.obl[1]);
+    gl.uniform1f(P.u.u_a3, c3 && c3.a != null ? c3.a : 1);
+    const f3 = (c3 && c3.fog) || [0, 0, 0, 0];
+    gl.uniform4f(P.u.u_fog3, f3[0], f3[1], f3[2], f3[3]);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.photoTex); gl.activeTexture(gl.TEXTURE0);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo);
     for (let k = 0; k < 7; k++) gl.enableVertexAttribArray(this.attr[k]);
@@ -229,7 +232,7 @@ export class Renderer {
   }
 
   // 3D view: stamps with height, drawn straight to the target in perspective on their layer's plane.
-  // cam = { mvp, hx, hy, z (layer plane), wpp (world units per art pixel) }; positions are art pixels (tres = art size)
+  // cam = { mvp, hx, hy, z (layer plane), wpp (world units per art pixel), a (opacity), fog [r, g, b, amount] }; positions are art pixels (tres = art size)
   drawStamps3D(stamps, S, blend, target, w, h, cam, lens, tres) {
     if (!stamps || !stamps.length) return;
     const gl = this.gl;

@@ -1,16 +1,16 @@
 // Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
 // A spiritual successor to Deco Sketch by Ben Guerrette. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { Renderer } from './engine/gl.js?v=3.5.0';
-import { StrokeGen, STROKE_KEYS, wallpaperLattice } from './engine/stamps.js?v=3.5.0';
-import { Photo, decodeImage } from './engine/photo.js?v=3.5.0';
-import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=3.5.0';
-import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=3.5.0';
-import { buildField, traceLines } from './engine/auto.js?v=3.5.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=3.5.0';
-import { hexRgb, rgbHex, hslRgb, clamp, mulberry32, SHAPES, SHAPE_GROUPS, WP_RECT } from './engine/util.js?v=3.5.0';
+import { Renderer } from './engine/gl.js?v=3.6.0';
+import { StrokeGen, STROKE_KEYS, wallpaperLattice } from './engine/stamps.js?v=3.6.0';
+import { Photo, decodeImage } from './engine/photo.js?v=3.6.0';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=3.6.0';
+import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=3.6.0';
+import { buildField, traceLines } from './engine/auto.js?v=3.6.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=3.6.0';
+import { hexRgb, rgbHex, hslRgb, clamp, mulberry32, SHAPES, SHAPE_GROUPS, WP_RECT } from './engine/util.js?v=3.6.0';
 
-const APP = 'Kosmema', VERSION = '3.5.0';
+const APP = 'Kosmema', VERSION = '3.6.0';
 const $ = (id) => document.getElementById(id);
 const gridOv = $('gridov');
 const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
@@ -980,18 +980,24 @@ function draw3D(target, w, h, forExport) {
   const po = { mvp: C.mvp, half: [C.hx, C.hy], fog: hexRgb(kit.get('bg')) }, m = C.mvp;
   // everything far to near by distance from the camera: layer sheets (with their 3D strokes) and strokes drawn facing the view
   const items = C.planes.map((q) => ({ w: m[11] * q.z + m[15], q }));
+  const qOf = new Map(C.planes.map((q) => [q.n + ':' + q.k, q]));
   for (const st of doc.strokes) {
-    if (!st.plane || !lyOf(layerOf(st)).lyShow) continue;
-    const M = planeModel(st.plane), c = M.slice(12, 15);
-    items.push({ w: m[3] * c[0] + m[7] * c[1] + m[11] * c[2] + m[15] - 1e-4, st, M });
+    const n = layerOf(st), L = lyOf(n);
+    if (!st.plane || !L.lyShow) continue;
+    const M0 = planeModel(st.plane);
+    for (let k = Math.round(L.lyRepeat); k >= 0; k--) {   // its repeats stack up behind it, along its own facing
+      const M = k ? mat4mul(M0, repeatModel(-k * L.lyDepth, Math.pow(L.lyScale, k), k * L.lyTwist)) : M0, c = M.slice(12, 15);
+      const q = qOf.get(n + ':' + k);
+      items.push({ w: m[3] * c[0] + m[7] * c[1] + m[11] * c[2] + m[15] - 1e-4, st, M, a: Math.pow(1 - L.lyFade, k), fog: q ? q.fog : 0 });
+    }
   }
   items.sort((a, b) => b.w - a.w);
   for (const it of items) {
     if (it.q) {
       const q = it.q;
       if (L3.tex.has(q.n)) R.drawPlanes(target, w, h, [Object.assign(q, { tex: L3.tex.get(q.n).tex })], po);
-      if (q.k === 0) draw3DStrokes(q.n, C, target, w, h);
-    } else drawFacingStroke(it.st, it.M, C, target, w, h);
+      draw3DStrokes(q, C, target, w, h, po.fog);
+    } else drawFacingStroke(it.st, it.M, C, target, w, h, it.a, [po.fog[0], po.fog[1], po.fog[2], it.fog]);
   }
   if (!target) planeOutline(C);
 }
@@ -999,6 +1005,11 @@ function draw3D(target, w, h, forExport) {
 function facingPlane() {
   const C = cam3d(cv.width, cv.height, false);
   return { yaw: kit.get('d3Yaw'), pitch: kit.get('d3Pitch'), z: C.layerZ.get(+kit.get('layer') || 1) || 0 };
+}
+// one repeat of a sheet: pushed back by dz, scaled and turned in its own plane (matches the layer planes)
+function repeatModel(dz, sc, turnDeg) {
+  const a = (turnDeg * Math.PI) / 180, c = Math.cos(a) * sc, s = Math.sin(a) * sc;
+  return new Float32Array([c, s, 0, 0, -s, c, 0, 0, 0, 0, sc, 0, 0, 0, dz, 1]);
 }
 function planeModel(pl) {   // Ry(-yaw)·Rx(-pitch)·T(0, 0, z): the sheet turned to face a camera at (yaw, pitch)
   const D = Math.PI / 180, y = -pl.yaw * D, p = -pl.pitch * D;
@@ -1008,7 +1019,7 @@ function planeModel(pl) {   // Ry(-yaw)·Rx(-pitch)·T(0, 0, z): the sheet turne
   const T = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, pl.z || 0, 1]);
   return mat4mul(Ry, mat4mul(Rx, T));
 }
-function drawFacingStroke(st, M, C, target, w, h) {
+function drawFacingStroke(st, M, C, target, w, h, alpha = 1, fog = null) {
   const e = env();
   let c = d3Cache.get(st);
   if (st.live || !c || c.S !== e.S || c.n !== st.pts.length) { c = { S: e.S, n: st.pts.length, stamps: new StrokeGen(st, e).all() }; if (!st.live) d3Cache.set(st, c); }
@@ -1023,14 +1034,14 @@ function drawFacingStroke(st, M, C, target, w, h) {
     list = list.map((q, i) => [depth(q), i, q]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).map((a) => a[2]);
   }
   if (livingRaf) R.setAnim(livingParams((performance.now() - livingT0) / 1000));
-  R.drawStamps3D(list, S, blendOf(st), target, w, h, { mvp: mm, hx: C.hx, hy: C.hy, z: 0, wpp }, lensOf(st), [aw, ah]);
+  R.drawStamps3D(list, S, blendOf(st), target, w, h, { mvp: mm, hx: C.hx, hy: C.hy, z: 0, wpp, a: alpha, fog }, lensOf(st), [aw, ah]);
   R.setAnim(null);
 }
 // strokes with Depth: their stamps placed in perspective on the layer's plane, sorted far to near
 function is3D(st) { const s = st.s; return (s.depthMode && s.depthMode !== 'flat') || s.depthSlices > 1 || !!s.upright; }
 const d3Cache = new Map();
-function draw3DStrokes(n, C, target, w, h) {
-  const list = doc.strokes.filter((st) => layerOf(st) === n && is3D(st) && !st.plane);
+function draw3DStrokes(q, C, target, w, h, fogRgb) {   // q: one layer sheet or one of its repeats
+  const n = q.n, list = doc.strokes.filter((st) => layerOf(st) === n && is3D(st) && !st.plane);
   if (!list.length) return;
   const e = env(), all = [];
   for (const st of list) {
@@ -1038,7 +1049,7 @@ function draw3DStrokes(n, C, target, w, h) {
     if (st.live || !c || c.S !== e.S || c.n !== st.pts.length) { c = { S: e.S, n: st.pts.length, stamps: new StrokeGen(st, e).all() }; if (!st.live) d3Cache.set(st, c); }
     for (const x of c.stamps) all.push(x);
   }
-  const m = C.mvp, aw = R.art.w, ah = R.art.h, z0 = C.layerZ.get(n) || 0, wpp = (2 * C.hx) / aw, S = e.S;
+  const m = mat4mul(C.mvp, repeatModel(q.z, q.scale, q.rot * 180 / Math.PI)), aw = R.art.w, ah = R.art.h, z0 = 0, wpp = (2 * C.hx) / aw, S = e.S;
   const depth = (st) => {
     const x = st.k === 1 ? (st.x + st.x2) / 2 : st.x, y = st.k === 1 ? (st.y + st.y2) / 2 : st.y;
     const X = ((x * S) / aw * 2 - 1) * C.hx, Y = (1 - ((y * S) / ah) * 2) * C.hy, Z = z0 + (st.z || 0) * S * wpp;
@@ -1046,7 +1057,7 @@ function draw3DStrokes(n, C, target, w, h) {
   };
   const keyed = all.map((st, i) => [depth(st), i, st]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).map((a) => a[2]);
   if (livingRaf) R.setAnim(livingParams((performance.now() - livingT0) / 1000));
-  R.drawStamps3D(keyed, S, 'normal', target, w, h, { mvp: m, hx: C.hx, hy: C.hy, z: z0, wpp }, null, [aw, ah]);
+  R.drawStamps3D(keyed, S, 'normal', target, w, h, { mvp: m, hx: C.hx, hy: C.hy, z: z0, wpp, a: q.a, fog: [fogRgb[0], fogRgb[1], fogRgb[2], q.fog] }, null, [aw, ah]);
   R.setAnim(null);
   if (d3Cache.size > doc.strokes.length + 50) { const keep = new Set(doc.strokes); for (const k of d3Cache.keys()) if (!keep.has(k)) d3Cache.delete(k); }
 }
