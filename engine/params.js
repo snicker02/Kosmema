@@ -224,7 +224,7 @@ export function sections(app) {
         { id: 'lyTwist', label: 'Repeat twist', value: 0, min: -45, max: 45, step: 0.5, unit: '°', rnd: [-12, 12] },
         { id: 'lyFade', label: 'Repeat fade', value: 0.15, min: 0, max: 0.9, step: 0.01, rnd: [0, 0.4] },
         { type: 'group', label: '3D view' },
-        { id: 'view3d', label: '3D view (drag to turn)', value: false, wide: true, norand: true, keys: '3d three dimensional perspective orbit depth' },
+        { id: 'view3d', label: '3D view (draw on the layer, hand tool turns)', value: false, wide: true, norand: true, keys: '3d three dimensional perspective orbit depth' },
         { id: 'd3Gap', label: 'Layer gap', value: 0.2, min: 0, max: 1, step: 0.01, rnd: [0.08, 0.4] },
         { id: 'd3Yaw', label: 'Turn', value: 28, min: -80, max: 80, step: 0.5, unit: '°', rnd: [-50, 50] },
         { id: 'd3Pitch', label: 'Tilt', value: -14, min: -80, max: 80, step: 0.5, unit: '°', rnd: [-35, 35] },

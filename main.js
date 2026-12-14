@@ -1,16 +1,16 @@
 // Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
 // A spiritual successor to Deco Sketch by Ben Guerrette. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { Renderer } from './engine/gl.js?v=3.2.0';
-import { StrokeGen, STROKE_KEYS, wallpaperLattice } from './engine/stamps.js?v=3.2.0';
-import { Photo, decodeImage } from './engine/photo.js?v=3.2.0';
-import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=3.2.0';
-import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=3.2.0';
-import { buildField, traceLines } from './engine/auto.js?v=3.2.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=3.2.0';
-import { hexRgb, rgbHex, hslRgb, clamp, mulberry32, SHAPES, SHAPE_GROUPS, WP_RECT } from './engine/util.js?v=3.2.0';
+import { Renderer } from './engine/gl.js?v=3.3.0';
+import { StrokeGen, STROKE_KEYS, wallpaperLattice } from './engine/stamps.js?v=3.3.0';
+import { Photo, decodeImage } from './engine/photo.js?v=3.3.0';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=3.3.0';
+import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=3.3.0';
+import { buildField, traceLines } from './engine/auto.js?v=3.3.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=3.3.0';
+import { hexRgb, rgbHex, hslRgb, clamp, mulberry32, SHAPES, SHAPE_GROUPS, WP_RECT } from './engine/util.js?v=3.3.0';
 
-const APP = 'Kosmema', VERSION = '3.2.0';
+const APP = 'Kosmema', VERSION = '3.3.0';
 const $ = (id) => document.getElementById(id);
 const gridOv = $('gridov');
 const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
@@ -213,7 +213,7 @@ function resize() {
 new ResizeObserver(resize).observe(stage);
 
 const toScreen = (e) => { const r = cv.getBoundingClientRect(), d = dpr(); return [(e.clientX - r.left) * d, (e.clientY - r.top) * d]; };
-const toArt = (sx, sy) => [(sx - view.ox) / view.z / doc.W, (sy - view.oy) / view.z / doc.H];
+const toArt = (sx, sy) => kit && kit.get('view3d') ? toArt3D(sx, sy) : [(sx - view.ox) / view.z / doc.W, (sy - view.oy) / view.z / doc.H];
 
 // ───────────────────────── strokes ─────────────────────────
 let live = null;   // { st, gen, t0, sm:[x,y], e }
@@ -435,6 +435,9 @@ cv.addEventListener('pointerdown', (e) => {
     return;
   }
   if (pointers.size > 2) return;
+  if (kit.get('view3d') && (tool === 'pan' || e.button === 1 || e.button === 2 || spaceDown)) {   // 3D: these turn the view
+    gesture = { type: 'orbit', x: sx, y: sy, yaw: kit.get('d3Yaw'), pitch: kit.get('d3Pitch') }; return;
+  }
   if (tool === 'pan' || e.button === 1 || e.button === 2 || spaceDown) {
     const now = performance.now();
     if (tool === 'pan' && e.pointerType !== 'mouse' && now - lastTap.t < 320 && Math.hypot(sx - lastTap.x, sy - lastTap.y) < 30 * dpr() && !lastTap.used) {
@@ -444,7 +447,6 @@ cv.addEventListener('pointerdown', (e) => {
     gesture = { type: 'pan', x: sx, y: sy };
     return;
   }
-  if (kit.get('view3d')) { gesture = { type: 'orbit', x: sx, y: sy, yaw: kit.get('d3Yaw'), pitch: kit.get('d3Pitch') }; return; }
   const [nx, ny] = toArt(sx, sy);
   if (tool === 'pick') { pickColor(sx, sy); gesture = null; return; }
   if (polyMode()) { gesture = { type: 'poly' }; polyPreview(nx, ny); return; }
@@ -462,9 +464,11 @@ cv.addEventListener('pointermove', (e) => {
     p.x = sx; p.y = sy;
     const [a, b] = [...pointers.values()];
     const d = Math.hypot(a.x - b.x, a.y - b.y) || 1, mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-    panBy(mx - gesture.mx, my - gesture.my);
-    if (kit.get('view3d')) kit.set('d3Zoom', clamp(kit.get('d3Zoom') * (d / gesture.d), 0.3, 3));
-    else zoomAt(mx, my, d / gesture.d);
+    if (kit.get('view3d')) {   // 3D: two fingers turn (move) and zoom (pinch)
+      kit.set('d3Yaw', clamp(kit.get('d3Yaw') + ((mx - gesture.mx) / cv.width) * 200, -80, 80));
+      kit.set('d3Pitch', clamp(kit.get('d3Pitch') + ((my - gesture.my) / cv.height) * 200, -80, 80));
+      kit.set('d3Zoom', clamp(kit.get('d3Zoom') * (d / gesture.d), 0.3, 3));
+    } else { panBy(mx - gesture.mx, my - gesture.my); zoomAt(mx, my, d / gesture.d); }
     gesture.d = d; gesture.mx = mx; gesture.my = my;
     return;
   }
@@ -899,11 +903,16 @@ function layerSize() {
   const k = Math.min(1, 2048 / Math.max(R.art.w, R.art.h));
   return [Math.max(2, Math.round(R.art.w * k)), Math.max(2, Math.round(R.art.h * k))];
 }
-function refreshLayers() {   // (re)draw a layer texture when its strokes changed; returns the visible layers in order
+function layersIn3D() {   // visible layers, plus the one being drawn on (so it has a plane even while empty)
+  const set = new Set(doc.strokes.map(layerOf));
+  set.add(+kit.get('layer') || 1);
+  return [...set].filter((n) => lyOf(n).lyShow).sort((a, b) => a - b);
+}
+function refreshLayers(used) {   // (re)draw a layer texture when its strokes changed
   const groups = new Map();
-  for (const st of doc.strokes) { const n = layerOf(st); if (!groups.has(n)) groups.set(n, []); groups.get(n).push(st); }
-  const used = [...groups.keys()].filter((n) => lyOf(n).lyShow).sort((a, b) => a - b);
-  for (const [n, t] of L3.tex) if (!used.includes(n)) { R.freeTarget(t); L3.tex.delete(n); L3.sig.delete(n); }
+  for (const n of used) groups.set(n, []);
+  for (const st of doc.strokes) { const g = groups.get(layerOf(st)); if (g) g.push(st); }
+  for (const [n, t] of L3.tex) if (!groups.has(n)) { R.freeTarget(t); L3.tex.delete(n); L3.sig.delete(n); }
   const [w, h] = layerSize();
   for (const n of used) {
     const list = groups.get(n);
@@ -921,7 +930,6 @@ function refreshLayers() {   // (re)draw a layer texture when its strokes change
     }
   }
   L3.all = false;
-  return used;
 }
 function mat4mul(a, b) {   // column-major 4×4: a·b
   const o = new Float32Array(16);
@@ -932,36 +940,74 @@ function mat4mul(a, b) {   // column-major 4×4: a·b
   }
   return o;
 }
-function draw3D(target, w, h, forExport) {
-  const o = compositeOpts(forExport), aw = R.art.w, ah = R.art.h, zf = Math.max(w / aw, h / ah);
-  o.artOn = false; o.off = [(w - aw * zf) / 2, (h - ah * zf) / 2, zf];   // paper (and photo) fill the frame
-  R.composite(target, w, h, o);
-  const used = refreshLayers();
-  if (!used.length) return;
+// the camera and the planes for a w × h view (flip: render target rows run top-down)
+function cam3d(w, h, flip) {
+  const used = layersIn3D(), aw = R.art.w, ah = R.art.h;
   const D = Math.PI / 180, t = performance.now() / 1000;
   const yaw = (kit.get('d3Yaw') + kit.get('d3Sway') * Math.sin(t * 2 * Math.PI * kit.get('d3SwaySpeed'))) * D, pitch = kit.get('d3Pitch') * D;
   const hx = aw / Math.max(aw, ah), hy = ah / Math.max(aw, ah), asp = w / h;
   const f = 1 / Math.tan((kit.get('d3Fov') * D) / 2), dist = (f * Math.max(hy, hx / asp) * 1.08) / kit.get('d3Zoom');
   const near = 0.02, far = dist + 60;
-  const P = new Float32Array([f / asp, 0, 0, 0, 0, target ? -f : f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, (2 * far * near) / (near - far), 0]);
+  const P = new Float32Array([f / asp, 0, 0, 0, 0, flip ? -f : f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, (2 * far * near) / (near - far), 0]);
   const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
   const Ry = new Float32Array([cy, 0, -sy, 0, 0, 1, 0, 0, sy, 0, cy, 0, 0, 0, 0, 1]);
   const Rx = new Float32Array([1, 0, 0, 0, 0, cp, sp, 0, 0, -sp, cp, 0, 0, 0, 0, 1]);
   const T = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -dist, 1]);
-  // planes: each layer at its depth, its repeats behind it; centred so the stack turns about its middle
-  const gap = kit.get('d3Gap'), planes = [];
+  const gap = kit.get('d3Gap'), planes = [], layerZ = new Map();
   used.forEach((n, i) => {
-    const L = lyOf(n), z0 = -(used.length - 1 - i) * gap, tex = L3.tex.get(n).tex;
+    const L = lyOf(n), z0 = -(used.length - 1 - i) * gap;
+    layerZ.set(n, z0);
     for (let k = Math.round(L.lyRepeat); k >= 0; k--) {
-      planes.push({ tex, z: z0 - k * L.lyDepth, scale: Math.pow(L.lyScale, k), rot: k * L.lyTwist * D, a: Math.pow(1 - L.lyFade, k) });
+      planes.push({ n, z: z0 - k * L.lyDepth, scale: Math.pow(L.lyScale, k), rot: k * L.lyTwist * D, a: Math.pow(1 - L.lyFade, k) });
     }
   });
   let z0 = Infinity, z1 = -Infinity;
   for (const q of planes) { z0 = Math.min(z0, q.z); z1 = Math.max(z1, q.z); }
-  const mid = (z0 + z1) / 2, fogK = kit.get('d3Fog');
+  const mid = planes.length ? (z0 + z1) / 2 : 0, fogK = kit.get('d3Fog');
   for (const q of planes) { q.fog = z1 > z0 ? (fogK * (z1 - q.z)) / (z1 - z0) : 0; q.z -= mid; }
+  for (const [n, z] of layerZ) layerZ.set(n, z - mid);
   planes.sort((a, b) => a.z - b.z);   // far to near (the camera stays in front: turn and tilt stop at ±80°)
-  R.drawPlanes(target, w, h, planes, { mvp: mat4mul(P, mat4mul(T, mat4mul(Rx, Ry))), half: [hx, hy], fog: hexRgb(kit.get('bg')) });
+  return { used, planes, layerZ, hx, hy, mvp: mat4mul(P, mat4mul(T, mat4mul(Rx, Ry))) };
+}
+function draw3D(target, w, h, forExport) {
+  const o = compositeOpts(forExport), aw = R.art.w, ah = R.art.h, zf = Math.max(w / aw, h / ah);
+  o.artOn = false; o.off = [(w - aw * zf) / 2, (h - ah * zf) / 2, zf];   // paper (and photo) fill the frame
+  R.composite(target, w, h, o);
+  const C = cam3d(w, h, !!target);
+  refreshLayers(C.used);
+  const planes = C.planes.filter((q) => L3.tex.has(q.n)).map((q) => Object.assign(q, { tex: L3.tex.get(q.n).tex }));
+  if (planes.length) R.drawPlanes(target, w, h, planes, { mvp: C.mvp, half: [C.hx, C.hy], fog: hexRgb(kit.get('bg')) });
+  if (!target) planeOutline(C);
+}
+// the plane of the layer being drawn on, as a homography: (u, v, 1) in [-1, 1]² → clip (x, y, w)
+function layerH(C) {
+  const z = C.layerZ.get(+kit.get('layer') || 1) || 0, m = C.mvp;
+  const col = (x, y, zz, ww) => [0, 1, 3].map((r) => m[r] * x + m[4 + r] * y + m[8 + r] * zz + m[12 + r] * ww);
+  return [col(C.hx, 0, 0, 0), col(0, C.hy, 0, 0), col(0, 0, z, 1)];   // columns
+}
+// 3D view: the screen point on the layer being drawn on, in canvas units (0..1) — so you can draw in 3D
+function toArt3D(sx, sy) {
+  const C = cam3d(cv.width, cv.height, false), H = layerH(C);
+  const X = (2 * sx) / cv.width - 1, Y = 1 - (2 * sy) / cv.height;
+  // solve u·H0 + v·H1 + H2 ∝ (X, Y, 1)
+  const a = [H[0][0] - X * H[0][2], H[1][0] - X * H[1][2], X * H[2][2] - H[2][0]];
+  const b = [H[0][1] - Y * H[0][2], H[1][1] - Y * H[1][2], Y * H[2][2] - H[2][1]];
+  const det = a[0] * b[1] - a[1] * b[0];
+  if (Math.abs(det) < 1e-9) return [0.5, 0.5];
+  const u = (a[2] * b[1] - a[1] * b[2]) / det, v = (a[0] * b[2] - a[2] * b[0]) / det;
+  return [(u + 1) / 2, (1 - v) / 2];
+}
+const plane3d = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+plane3d.setAttribute('class', 'km-plane3d'); plane3d.setAttribute('aria-hidden', 'true');
+document.getElementById('stage').appendChild(plane3d);
+function planeOutline(C) {   // a dashed frame round the layer you draw on
+  const H = layerH(C), d = dpr(), pts = [];
+  for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    const x = u * H[0][0] + v * H[1][0] + H[2][0], y = u * H[0][1] + v * H[1][1] + H[2][1], w = u * H[0][2] + v * H[1][2] + H[2][2];
+    if (w <= 0) { plane3d.innerHTML = ''; return; }
+    pts.push((((x / w + 1) / 2) * cv.width) / d + ',' + (((1 - y / w) / 2) * cv.height) / d);
+  }
+  plane3d.innerHTML = '<polygon points="' + pts.join(' ') + '"/>';
 }
 function reset3d() {
   for (const k of ['d3Yaw', 'd3Pitch', 'd3Fov', 'd3Zoom']) { const p = kit.params[k]; if (p && p.def) kit.set(k, p.def.value); }
@@ -1589,7 +1635,7 @@ kit = SnickerKit.create({
       if (id === 'lyShow') renderAll();
       dirty = true;
     }
-    if (id === 'view3d') { document.body.classList.toggle('km-3d', !!v); L3.all = true; updateGuides(); hideHint(); if (v) kit.toast('3D view: drag to turn, wheel or pinch to zoom. Turn it off to draw.'); }
+    if (id === 'view3d') { document.body.classList.toggle('km-3d', !!v); L3.all = true; updateGuides(); hideHint(); if (v) kit.toast('3D view: draw on the dashed layer; turn the view with the hand tool, right-drag, Space-drag or two fingers'); else plane3d.innerHTML = ''; }
     if (/^(d3|ly)/.test(id) || id === 'view3d') requestDraw();
     if (id === 'grid' || id === 'gridType' || id === 'gridSize' || id === 'gridSpokes' || id === 'gridShow' || id === 'symCx' || id === 'symCy') drawGridOverlay();
     if (id === 'grid' || id === 'guide') syncTopToggles();
@@ -1846,4 +1892,4 @@ const sup = recordingSupport();
 if (!sup.mp4 && !sup.webm) console.info('Kosmema: this browser cannot record video.');
 
 // test hook
-window.__km = { kit, doc, view, R, env, renderAll, applyBrush, renderBlob, get photo() { return photo; }, undo, redo, setTool, replay, stopReplay, loadDrawing };
+window.__km = { kit, doc, view, R, env, renderAll, debug3d: (nx, ny) => { const H = layerH(cam3d(cv.width, cv.height, false)), u = nx * 2 - 1, v = 1 - ny * 2, x = u * H[0][0] + v * H[1][0] + H[2][0], y = u * H[0][1] + v * H[1][1] + H[2][1], w = u * H[0][2] + v * H[1][2] + H[2][2], d = dpr(); return [((x / w + 1) / 2) * cv.width / d, ((1 - y / w) / 2) * cv.height / d]; }, applyBrush, renderBlob, get photo() { return photo; }, undo, redo, setTool, replay, stopReplay, loadDrawing };
