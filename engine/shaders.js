@@ -617,3 +617,31 @@ void main() {
   vec3 c = cs.rgb * (1.0 - ab) + cb.rgb * (1.0 - as) + as * ab * clamp(mix3(B, S), 0.0, 1.0);
   gl_FragColor = vec4(c, as + ab - as * ab);
 }`;
+
+
+// 3D view: each layer (and its repeats) as a textured plane in perspective
+export const PLANE_VS = `
+attribute vec2 a_pos;
+uniform mat4 u_mvp;
+uniform vec2 u_half;     // half size of the plane (world units)
+uniform vec3 u_pl;       // z, scale, turn (radians)
+varying vec2 vUV;
+void main() {
+  vec2 p = a_pos * u_half * u_pl.y;
+  float c = cos(u_pl.z), s = sin(u_pl.z);
+  p = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+  vUV = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5);   // the layer texture's row 0 is the top of the drawing
+  gl_Position = u_mvp * vec4(p, u_pl.x, 1.0);
+}`;
+export const PLANE_FS = `
+precision mediump float;
+uniform sampler2D u_tex;
+uniform float u_a;       // opacity
+uniform vec3 u_fog;      // colour far planes fade toward (the paper)
+uniform float u_fogK;
+varying vec2 vUV;
+void main() {
+  vec4 c = texture2D(u_tex, vUV);   // premultiplied
+  c.rgb = mix(c.rgb, u_fog * c.a, u_fogK);
+  gl_FragColor = c * u_a;
+}`;

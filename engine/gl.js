@@ -1,7 +1,7 @@
 // Kosmema — WebGL1 renderer: the art layer (premultiplied RGBA texture at the canvas resolution), stamp batches
 // drawn into it, the photo, and the composite shown on screen / read back for export and video.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { STAMP_VS, STAMP_FS, VIEW_VS, VIEW_FS, BLEND_FS } from './shaders.js';
+import { STAMP_VS, STAMP_FS, VIEW_VS, VIEW_FS, BLEND_FS, PLANE_VS, PLANE_FS } from './shaders.js';
 import { SEGMENT_ID } from './util.js';
 
 const MAXQ = 16000;          // quads per draw call (Uint16 indices)
@@ -36,6 +36,7 @@ export class Renderer {
     this.stamp = program(gl, STAMP_VS, STAMP_FS);
     this.view = program(gl, VIEW_VS, VIEW_FS);
     this.blendP = program(gl, VIEW_VS, BLEND_FS);
+    this.planeP = program(gl, PLANE_VS, PLANE_FS);
     this.scratch = null;   // { top, base } at the size of the last target blended into
     this.anim = null;
     this.packs = new Set();
@@ -388,6 +389,34 @@ export class Renderer {
       }
     }
   }
+  // 3D view: planes [{ tex, z, scale, rot, a, fog }] drawn far to near over whatever is in the target.
+  // o = { mvp: Float32Array(16), half: [hx, hy], fog: [r, g, b] }
+  drawPlanes(target, w, h, planes, o) {
+    const gl = this.gl, P = this.planeP;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.fb : null);
+    gl.viewport(0, 0, w, h);
+    gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(P.p);
+    gl.uniformMatrix4fv(P.u.u_mvp, false, o.mvp);
+    gl.uniform2f(P.u.u_half, o.half[0], o.half[1]);
+    gl.uniform3fv(P.u.u_fog, o.fog);
+    gl.uniform1i(P.u.u_tex, 0);
+    gl.activeTexture(gl.TEXTURE0);
+    const loc = gl.getAttribLocation(P.p, 'a_pos');
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    for (const q of planes) {
+      gl.bindTexture(gl.TEXTURE_2D, q.tex);
+      gl.uniform3f(P.u.u_pl, q.z, q.scale, q.rot);
+      gl.uniform1f(P.u.u_a, q.a);
+      gl.uniform1f(P.u.u_fogK, q.fog);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    gl.disableVertexAttribArray(loc);
+    gl.disable(gl.BLEND);
+  }
+
   // the current art layer composited at w × h (video frames)
   frame(w, h, o, target) {
     this.composite(target, w, h, Object.assign({}, o, { off: [0, 0, w / this.art.w] }));

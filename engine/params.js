@@ -214,6 +214,29 @@ export function sections(app) {
       ]
     },
     {
+      id: 'd3', title: '3D & layers', icon: 'camera', params: [
+        { type: 'group', label: 'Layers' },
+        { id: 'layer', label: 'Draw on layer', value: '1', options: ['1', '2', '3', '4', '5', '6', '7', '8'].map((v) => ({ value: v, label: 'Layer ' + v + (v === '1' ? ' (back)' : v === '8' ? ' (front)' : '') })), norand: true, keys: 'layer layers depth' },
+        { id: 'lyShow', label: 'Show this layer', value: true, norand: true },
+        { id: 'lyRepeat', label: 'Repeats behind', value: 0, min: 0, max: 30, int: true, rnd: [0, 12], keys: 'repeat copies stack 3d' },
+        { id: 'lyDepth', label: 'Repeat spacing', value: 0.06, min: 0.005, max: 0.4, step: 0.005, rnd: [0.02, 0.15] },
+        { id: 'lyScale', label: 'Repeat scale', value: 1, min: 0.7, max: 1.3, step: 0.005, rnd: [0.88, 1.08] },
+        { id: 'lyTwist', label: 'Repeat twist', value: 0, min: -45, max: 45, step: 0.5, unit: '°', rnd: [-12, 12] },
+        { id: 'lyFade', label: 'Repeat fade', value: 0.15, min: 0, max: 0.9, step: 0.01, rnd: [0, 0.4] },
+        { type: 'group', label: '3D view' },
+        { id: 'view3d', label: '3D view (drag to turn)', value: false, wide: true, norand: true, keys: '3d three dimensional perspective orbit depth' },
+        { id: 'd3Gap', label: 'Layer gap', value: 0.2, min: 0, max: 1, step: 0.01, rnd: [0.08, 0.4] },
+        { id: 'd3Yaw', label: 'Turn', value: 28, min: -80, max: 80, step: 0.5, unit: '°', rnd: [-50, 50] },
+        { id: 'd3Pitch', label: 'Tilt', value: -14, min: -80, max: 80, step: 0.5, unit: '°', rnd: [-35, 35] },
+        { id: 'd3Fov', label: 'Perspective', value: 40, min: 10, max: 100, step: 1, unit: '°', rnd: [25, 70] },
+        { id: 'd3Zoom', label: '3D zoom', value: 1, min: 0.3, max: 3, step: 0.01, norand: true },
+        { id: 'd3Fog', label: 'Depth fade', value: 0.35, min: 0, max: 1, step: 0.01, rnd: [0, 0.6], keys: 'fog haze' },
+        { id: 'd3Sway', label: 'Sway', value: 0, min: 0, max: 45, step: 0.5, unit: '°', rnd: [0, 20], keys: 'rock wobble orbit animate' },
+        { id: 'd3SwaySpeed', label: 'Sway speed', value: 0.15, min: 0.02, max: 1, step: 0.01, unit: ' Hz' },
+        { id: 'd3Reset', label: 'Reset 3D view', run() { app.reset3d(); } }
+      ]
+    },
+    {
       id: 'canvas', title: 'Canvas', icon: 'layers', params: [
         { id: 'bg', label: 'Paper', value: '#15151a', keys: 'background' },
         { id: 'bgMode', label: 'Paper style', value: 'solid', options: [{ value: 'solid', label: 'Solid' }, { value: 'vertical', label: 'Gradient ↓' }, { value: 'radial', label: 'Radial' }], keys: 'background gradient' },
