@@ -271,6 +271,36 @@ export class Renderer {
     gl.disable(gl.BLEND);
   }
 
+  // a whole layer (drawn on its own in src) mixed into t with a blend mode (0 normal … 18 add) and an opacity
+  compositeLayer(src, t, mode, op) {
+    const gl = this.gl;
+    let sc = this.scratch;
+    if (!sc || sc.top.w !== t.w || sc.top.h !== t.h) {
+      if (sc) { this.freeTarget(sc.top); this.freeTarget(sc.base); }
+      sc = this.scratch = { top: this.makeTarget(t.w, t.h), base: this.makeTarget(t.w, t.h) };
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
+    gl.bindTexture(gl.TEXTURE_2D, sc.base.tex);
+    gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, t.w, t.h);
+    const P = this.blendP;
+    gl.viewport(0, 0, t.w, t.h);
+    gl.disable(gl.BLEND);
+    gl.useProgram(P.p);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sc.base.tex);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, src.tex);
+    gl.uniform1i(P.u.u_base, 0); gl.uniform1i(P.u.u_top, 1);
+    gl.uniform2f(P.u.u_res, t.w, t.h);
+    gl.uniform1f(P.u.u_mode, mode);
+    gl.uniform1f(P.u.u_op, op);
+    const loc = gl.getAttribLocation(P.p, 'a_pos');
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.disableVertexAttribArray(loc);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+
   // shader blend modes: the batch goes onto a clear scratch layer, then one pass mixes it into the target.
   // Everything is clipped (scissor) to the batch's bounding box, so a small stroke stays cheap on a big canvas.
   _drawBlended(stamps, S, mode, t, lens) {
@@ -318,6 +348,7 @@ export class Renderer {
     gl.uniform1i(P.u.u_base, 0); gl.uniform1i(P.u.u_top, 1);
     gl.uniform2f(P.u.u_res, t.w, t.h);
     gl.uniform1f(P.u.u_mode, mode);
+    gl.uniform1f(P.u.u_op, 1);
     const loc = gl.getAttribLocation(P.p, 'a_pos');
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     gl.enableVertexAttribArray(loc);
