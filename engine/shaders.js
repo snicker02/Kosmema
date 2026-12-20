@@ -582,8 +582,10 @@ precision highp float;
 uniform sampler2D u_base;   // the art layer before this stroke
 uniform sampler2D u_top;    // this stroke alone
 uniform vec2 u_res;
-uniform float u_mode;       // 1 multiply 2 overlay 3 soft light 4 hard light 5 darken 6 lighten 7 difference 8 exclusion
+uniform float u_op;         // opacity of the top image (a whole layer can be faded)
+uniform float u_mode;       // 0 normal, 1 multiply 2 overlay 3 soft light 4 hard light 5 darken 6 lighten 7 difference 8 exclusion
                             // 9 color dodge 10 color burn 11 subtract 12 hue 13 saturation 14 color 15 luminosity 16 divide
+                            // 17 screen 18 add (glow) — these two and normal are only used for whole layers
 float lum(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }
 vec3 clipColor(vec3 c) {
   float l = lum(c), n = min(min(c.r, c.g), c.b), x = max(max(c.r, c.g), c.b);
@@ -604,6 +606,8 @@ float softL(float b, float s) {
 }
 float hardL(float b, float s) { return s <= 0.5 ? b * 2.0 * s : 1.0 - (1.0 - b) * (1.0 - (2.0 * s - 1.0)); }
 vec3 mix3(vec3 b, vec3 s) {
+  if (u_mode < 0.5) return s;
+  if (u_mode > 16.5) return u_mode < 17.5 ? b + s - b * s : min(b + s, 1.0);
   if (u_mode < 1.5) return b * s;
   if (u_mode < 2.5) return vec3(hardL(s.r, b.r), hardL(s.g, b.g), hardL(s.b, b.b));   // overlay = hard light, swapped
   if (u_mode < 3.5) return vec3(softL(b.r, s.r), softL(b.g, s.g), softL(b.b, s.b));
@@ -627,7 +631,7 @@ vec3 mix3(vec3 b, vec3 s) {
 }
 void main() {
   vec2 uv = gl_FragCoord.xy / u_res;
-  vec4 cb = texture2D(u_base, uv), cs = texture2D(u_top, uv);
+  vec4 cb = texture2D(u_base, uv), cs = texture2D(u_top, uv) * u_op;
   float ab = cb.a, as = cs.a;
   vec3 B = ab > 0.0 ? cb.rgb / ab : vec3(0.0), S = as > 0.0 ? cs.rgb / as : vec3(0.0);
   vec3 c = cs.rgb * (1.0 - ab) + cb.rgb * (1.0 - as) + as * ab * clamp(mix3(B, S), 0.0, 1.0);
