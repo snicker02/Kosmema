@@ -1,12 +1,13 @@
 // The buttons on the picture for a drawing app in Simple and My setup: Brushes, Colors, Size, Symmetry, Clear and
 // Reset view. The app says what there is to pick; this builds the buttons, the brush gallery and the small pickers.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { h, ICON, buildBar, Gallery } from './simple.js?v=3.11.0';
+import { h, ICON, buildBar, Gallery } from './simple.js?v=3.12.0';
 
 const svg = (d) => `<svg viewBox="0 0 20 20" aria-hidden="true">${d}</svg>`;
 Object.assign(ICON, {
   brush: svg('<path d="M16.500 3.500c-4 1.500-7.500 5-9 8l2 2c3-1.500 6.500-5 7-10z"/><path d="M7 12c-2 0-3 1.200-3 3 0 .8-.5 1.500-1.500 1.800 2.500.8 6 .2 6.500-2.800"/>'),
   size: svg('<circle cx="4.500" cy="10" r="1.200"/><circle cx="9" cy="10" r="2"/><circle cx="15" cy="10" r="3.300"/>'),
+  photo: ICON.photo,
   sym: svg('<path d="M10 2.500v15" stroke-dasharray="2 2"/><path d="M7.500 5L2.500 15h5zM12.500 5l5 10h-5z"/>'),
   clear: svg('<path d="M4 5.500h12M8 5.500V3.500h4v2M5.500 5.500l.8 11h7.400l.8-11M8.500 8.500v5M11.500 8.500v5"/>')
 });
@@ -24,7 +25,8 @@ export function symIcon(kind, n = 6) {
   return `<svg viewBox="0 0 48 48" aria-hidden="true">${all.join('')}</svg>`;
 }
 
-/* app: { version, stage, canvas,
+/* app: { version, stage,
+     photo: { has(), open(), remove(), shown(), show(on) },
      brushes(): [[label, [{ key, name }]]], brush(), pickBrush(key), drawBrush(key, canvas),
      colors(): [[label, [{ key, name, css }]]], color(), pickColor(key), ownColor(), setOwnColor(hex),
      size(): 0..1, setSize(0..1), sizePx(): how wide the brush is on the screen, sizeDone(),
@@ -34,6 +36,7 @@ export class DrawBar {
   constructor(app) {
     this.app = app; this.pops = {}; this.now = null;
     const { bar, btn } = buildBar(app.stage, [
+      ['photo', 'photo', 'Photo', 'A picture to draw over', () => { if (app.photo.has()) this.toggle('photo'); else { this.shut(); app.photo.open(); } }],
       ['brushes', 'brush', 'Brushes', 'Pick a brush by its picture', () => { this.shut(); this.openBrushes(); }],
       ['colors', 'colors', 'Colors', 'Pick what the next strokes are drawn in', () => this.toggle('colors')],
       ['size', 'size', 'Size', 'How wide the brush is', () => this.toggle('size')],
@@ -56,12 +59,16 @@ export class DrawBar {
     this.pop('colors', 'db-colors', ...app.colors().map(([label, list]) => h('div', { class: 'db-g' }, h('h4', { text: label }), h('div', { class: 'db-chips' },
       list.map((c) => { const b = h('button', { type: 'button', class: 'db-chip', 'data-key': c.key, title: c.name, 'aria-label': c.name, onclick: () => { app.pickColor(c.key); this.shut(); } }); b.style.background = c.css; if (c.text) b.textContent = c.text; return b; }),
       label === 'One color' ? h('label', { class: 'db-own', title: 'Any color' }, own, h('span', { text: 'Any…' })) : null))));
+    const b = (label, fn) => h('button', { type: 'button', text: label, onclick: () => { this.shut(); fn(); } });
+    this.bShow = b('', () => app.photo.show(!app.photo.shown()));
+    this.pop('photo', 'db-photo', this.bShow, b('Another photo', app.photo.open), b('Remove photo', app.photo.remove));
     const s = this.slide = h('input', { type: 'range', min: 0, max: 1, step: 0.005, 'aria-label': 'Brush size' });
     s.addEventListener('input', () => { app.setSize(+s.value); this.showDot(); }); s.addEventListener('change', () => { app.sizeDone(); this.hideDot(); }); s.addEventListener('pointerup', () => this.hideDot());
     this.pop('size', 'db-size', h('span', { class: 'db-small' }), s, h('span', { class: 'db-big' }));
     this.pop('sym', 'db-syms', ...app.syms().map((o) => { const b = h('button', { type: 'button', class: 'db-sym', 'data-key': o.key, onclick: () => { app.pickSym(o.key); this.mark(); this.shut(); } }); b.innerHTML = o.icon + '<span></span>'; b.lastChild.textContent = o.name; return b; }));
   }
   mark() {
+    this.bShow.textContent = this.app.photo.shown() ? 'Hide photo' : 'Show photo'; this.pops.colors.querySelector('[data-key=photo]').closest('.db-g').hidden = !this.app.photo.has();
     const c = this.app.color(), s = this.app.sym();
     this.pops.colors.querySelectorAll('.db-chip').forEach((b) => b.classList.toggle('cur', b.dataset.key === c));
     this.own.parentNode.classList.toggle('cur', c === 'own'); const hex = this.app.ownColor(); if (/^#[0-9a-f]{6}$/i.test(hex)) this.own.value = hex;

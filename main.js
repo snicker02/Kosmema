@@ -1,18 +1,18 @@
 // Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
 // A spiritual successor to Deco Sketch by Ben Guerrette. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { Renderer, SHADER_BLENDS } from './engine/gl.js?v=3.11.0';
-import { StrokeGen, STROKE_KEYS, wallpaperLattice } from './engine/stamps.js?v=3.11.0';
-import { Photo, decodeImage } from './engine/photo.js?v=3.11.0';
-import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=3.11.0';
-import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=3.11.0';
-import { buildField, traceLines } from './engine/auto.js?v=3.11.0';
-import { spiroCurve, spiroOpts } from './engine/spiro.js?v=3.11.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=3.11.0';
-import { DrawBar, symIcon } from './ui/drawbar.js?v=3.11.0';
-import { hexRgb, rgbHex, hslRgb, clamp, mulberry32, SHAPES, SHAPE_GROUPS, WP_RECT } from './engine/util.js?v=3.11.0';
+import { Renderer, SHADER_BLENDS } from './engine/gl.js?v=3.12.0';
+import { StrokeGen, STROKE_KEYS, wallpaperLattice } from './engine/stamps.js?v=3.12.0';
+import { Photo, decodeImage } from './engine/photo.js?v=3.12.0';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=3.12.0';
+import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=3.12.0';
+import { buildField, traceLines } from './engine/auto.js?v=3.12.0';
+import { spiroCurve, spiroOpts } from './engine/spiro.js?v=3.12.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=3.12.0';
+import { DrawBar, symIcon } from './ui/drawbar.js?v=3.12.0';
+import { hexRgb, rgbHex, hslRgb, clamp, mulberry32, SHAPES, SHAPE_GROUPS, WP_RECT } from './engine/util.js?v=3.12.0';
 
-const APP = 'Kosmema', VERSION = '3.11.0';
+const APP = 'Kosmema', VERSION = '3.12.0';
 const $ = (id) => document.getElementById(id);
 const gridOv = $('gridov');
 const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
@@ -161,7 +161,7 @@ function renderAll() {
 function compositeOpts(forExport) {
   return {
     bg: hexRgb(kit.get('bg')),
-    photoA: photo ? (forExport ? kit.get('photoExp') : kit.get('photoA')) : 0,
+    photoA: photo ? (forExport && shows('photoExp') ? kit.get('photoExp') : kit.get('photoA')) : 0,
     pm: photo ? photo.pm : [1, 1, 0, 0],
     paste: [0.16, 0.16, 0.175],
     grain: kit.get('grain'), mottle: kit.get('mottle'),
@@ -690,19 +690,24 @@ function syncPolyButtons() {
 }
 
 // ───────────────────────── photo + files ─────────────────────────
+let colorBefore = 'swatch';   // where the colors came from before the photo
 async function loadPhoto(blob) {
   try {
     const img = await decodeImage(blob);
     const p = new Photo(img, R.maxSize);
     if (img.close) img.close();
-    const keep = kit.get('keepOnPhoto');
+    const first = !photo, keep = kit.get('keepOnPhoto');
     if (!keep && doc.strokes.length) { undoSt.push({ t: 'clear', prev: doc.strokes.slice() }); redoSt = []; doc.strokes = []; curPoly = null; }
     photo = p;
     R.setPhoto(p.gpu);
     if (kit.get('canvasShape') !== 'photo') { loading = true; kit.set('canvasShape', 'photo'); loading = false; }
     rebuildCanvas();
     hideHint(); syncHistory();
-    kit.toast('Photo loaded: ' + p.w + ' × ' + p.h);
+    if (!shows('photoA') && !kit.get('photoA')) setMany({ photoA: 0.6 });   // the one before was hidden
+    if (first && !shows('cmode')) {   // Simple: the strokes take the photo's colors; Colors offers all the others
+      colorBefore = kit.values.cmode; setMany({ cmode: 'photo', sample: 'area' });
+      kit.toast('Draw over it: your strokes take the photo’s colors');
+    } else kit.toast('Photo loaded: ' + p.w + ' × ' + p.h);
   } catch (e) {
     kit.toast('Could not open that image: ' + e.message);
   }
@@ -710,6 +715,7 @@ async function loadPhoto(blob) {
 function removePhoto() {
   if (!photo) return;
   photo = null; R.clearPhoto();
+  if (kit.get('cmode') === 'photo') { kit.set('cmode', colorBefore === 'photo' ? 'swatch' : colorBefore); kit.commit(); }
   if (kit.get('canvasShape') === 'photo') rebuildCanvas(); else renderAll();
 }
 let fileKind = 'any';
@@ -1904,9 +1910,13 @@ const EASY_SYMS = [
 const EASY_SIZE = [0.8, 40];
 const COLOR_KEYS = ['cmode', 'color', 'palette', 's1', 's2', 's3', 's4', 's5', 'cycle', 'grad', 'gradLen', 'sample', 'hueJit', 'litJit'];
 const setMany = (vals) => { for (const k in vals) kit.set(k, vals[k]); kit.commit(); };
-const easyColor = () => { const v = kit.values; return v.cmode === 'cycle' ? 'rainbow' : v.cmode === 'solid' ? (SOLIDS.some((c) => c[1] === v.color) ? v.color : 'own') : v.cmode === 'swatch' ? 'pal-' + v.palette : ''; };
+const easyColor = () => { const v = kit.values; return v.cmode === 'photo' ? 'photo' : v.cmode === 'cycle' ? 'rainbow' : v.cmode === 'solid' ? (SOLIDS.some((c) => c[1] === v.color) ? v.color : 'own') : v.cmode === 'swatch' ? 'pal-' + v.palette : ''; };
 bar = new DrawBar({
   version: VERSION, stage,
+  photo: {
+    has: () => !!photo, open: () => openFile('image'), remove() { removePhoto(); kit.toast('Photo removed. Your drawing is still there'); },
+    shown: () => kit.values.photoA > 0, show(on) { setMany({ photoA: on ? 0.6 : 0 }); }
+  },
   brushes: () => EASY_BRUSHES.map(([g, l]) => [g, l.map((id) => ({ key: id, name: BRUSH_BY_ID[id].name }))]), brush: () => activeBrush,
   pickBrush(id) {   // a brush keeps the colors and the symmetry you picked
     const keep = {}; for (const k of COLOR_KEYS.concat(['sym', 'symN', 'wpGroup', 'wpCell', 'wpAspect'])) keep[k] = kit.values[k];
@@ -1917,11 +1927,11 @@ bar = new DrawBar({
     const px = R.renderPixels(c.width, c.height, (t) => { const e = env(c.width, c.height); R.drawStamps(new StrokeGen(st, e).all(), e.S, blendOf(st), t, lensOf(st)); }, o);
     c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer), c.width, c.height), 0, 0);
   },
-  colors: () => [['Color sets', [{ key: 'rainbow', name: 'Rainbow', css: 'linear-gradient(90deg, #ff5252, #ffc107, #4caf50, #29b6f6, #7e57c2)' }, ...EASY_PALETTES.map((n) => {
+  colors: () => [['Your photo', [{ key: 'photo', name: 'The colors of your photo', css: 'linear-gradient(90deg, #4a4c56, #212228)', text: 'Colors from the photo' }]], ['Color sets', [{ key: 'rainbow', name: 'Rainbow', css: 'linear-gradient(90deg, #ff5252, #ffc107, #4caf50, #29b6f6, #7e57c2)' }, ...EASY_PALETTES.map((n) => {
     const c = PALETTES.find((p) => p[0] === n)[1]; return { key: 'pal-' + n, name: n, css: 'linear-gradient(90deg, ' + c.map((x, i) => `${x} ${i * 20}% ${i * 20 + 20}%`).join(', ') + ')' }; })]],
     ['One color', SOLIDS.map(([name, c]) => ({ key: c, name, css: c }))]],
   color: easyColor,
-  pickColor(k) { setMany(k === 'rainbow' ? { cmode: 'cycle', cycle: 1 } : /^pal-/.test(k) ? { cmode: 'swatch', palette: k.slice(4) } : { cmode: 'solid', color: k }); },
+  pickColor(k) { setMany(k === 'photo' ? { cmode: 'photo', sample: 'area' } : k === 'rainbow' ? { cmode: 'cycle', cycle: 1 } : /^pal-/.test(k) ? { cmode: 'swatch', palette: k.slice(4) } : { cmode: 'solid', color: k }); },
   ownColor: () => kit.values.color, setOwnColor(hex) { setMany({ cmode: 'solid', color: hex }); },
   size: () => { return Math.log(clamp(kit.values.size, EASY_SIZE[0], EASY_SIZE[1]) / EASY_SIZE[0]) / Math.log(EASY_SIZE[1] / EASY_SIZE[0]); },
   setSize(t) { kit.set('size', EASY_SIZE[0] * Math.pow(EASY_SIZE[1] / EASY_SIZE[0], t)); }, sizeDone() { kit.commit(); },
@@ -1940,13 +1950,14 @@ function shown() {
 }
 const onPicture = 'On the picture', TOP = 'Top bar';
 const levels = {
-  simple: ['top.undo', 'top.export', 'bar.brushes', 'bar.colors', 'bar.size', 'bar.sym', 'bar.clear', 'bar.view'],
+  simple: ['top.undo', 'top.export', 'bar.photo', 'bar.brushes', 'bar.colors', 'bar.size', 'bar.sym', 'bar.clear', 'bar.view'],
   labels: { export: 'Save' },
   save: async () => {   // Simple: one press, the picture at 2880 on its longer side
     const a = doc.W / doc.H, L = Math.min(2880, R.maxSize), w = Math.round(a >= 1 ? L : L * a), h = Math.round(a >= 1 ? L / a : L);
     try { download(await renderBlob(w, h, 'image/png'), APP + '.png'); kit.toast('Saved ' + w + ' × ' + h); } catch (e) { kit.toast('Saving did not work: ' + e.message); }
   },
   items: [
+    { id: 'bar.photo', label: 'Photo', group: onPicture, tip: 'A picture to draw over, in its own colors', els: [bar.btn.photo] },
     { id: 'bar.brushes', label: 'Brushes', group: onPicture, tip: '27 brushes, picked by their picture', els: [bar.btn.brushes] },
     { id: 'bar.colors', label: 'Colors', group: onPicture, tip: 'What the next strokes are drawn in', els: [bar.btn.colors] },
     { id: 'bar.size', label: 'Size', group: onPicture, tip: 'How wide the brush is', els: [bar.btn.size] },
@@ -2221,6 +2232,7 @@ loading = true;
 if (saved && typeof saved === 'object') {
   const vals = {};
   for (const key in saved) if (key in kit.values) vals[key] = saved[key];
+  if (vals.cmode === 'photo') vals.cmode = 'swatch';   // the photo itself isn't kept between visits
   kit.setAll(vals, { nocommit: true });
 } else applyBrush(DEFAULT_BRUSH);
 loading = false;
