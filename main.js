@@ -1,17 +1,18 @@
 // Kosmema — decorative shape sketching: every stroke lays down stamped shapes, lines and webs.
 // A spiritual successor to Deco Sketch by Ben Guerrette. WebGL1, no dependencies; desktop / phone UI from snicker-kit.
 // MIT License, Copyright (c) 2026 Brad Stefanov (snicker02)
-import { Renderer, SHADER_BLENDS } from './engine/gl.js?v=3.10.0';
-import { StrokeGen, STROKE_KEYS, wallpaperLattice } from './engine/stamps.js?v=3.10.0';
-import { Photo, decodeImage } from './engine/photo.js?v=3.10.0';
-import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=3.10.0';
-import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=3.10.0';
-import { buildField, traceLines } from './engine/auto.js?v=3.10.0';
-import { spiroCurve, spiroOpts } from './engine/spiro.js?v=3.10.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=3.10.0';
-import { hexRgb, rgbHex, hslRgb, clamp, mulberry32, SHAPES, SHAPE_GROUPS, WP_RECT } from './engine/util.js?v=3.10.0';
+import { Renderer, SHADER_BLENDS } from './engine/gl.js?v=3.11.0';
+import { StrokeGen, STROKE_KEYS, wallpaperLattice } from './engine/stamps.js?v=3.11.0';
+import { Photo, decodeImage } from './engine/photo.js?v=3.11.0';
+import { BRUSHES, BRUSH_BY_ID, BRUSH_DEFAULTS, DEFAULT_BRUSH, CATEGORIES, PALETTES } from './engine/brushes.js?v=3.11.0';
+import { sections, RANDOM_SECTIONS, DICE_SECTIONS, groupsOf } from './engine/params.js?v=3.11.0';
+import { buildField, traceLines } from './engine/auto.js?v=3.11.0';
+import { spiroCurve, spiroOpts } from './engine/spiro.js?v=3.11.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=3.11.0';
+import { DrawBar, symIcon } from './ui/drawbar.js?v=3.11.0';
+import { hexRgb, rgbHex, hslRgb, clamp, mulberry32, SHAPES, SHAPE_GROUPS, WP_RECT } from './engine/util.js?v=3.11.0';
 
-const APP = 'Kosmema', VERSION = '3.10.0';
+const APP = 'Kosmema', VERSION = '3.11.0';
 const $ = (id) => document.getElementById(id);
 const gridOv = $('gridov');
 const stage = $('stage'), cv = $('gl'), cursorEl = $('cursor'), hintEl = $('hint'), guides = $('guides');
@@ -22,7 +23,7 @@ const store = {
 };
 
 if (!window.SnickerKit) {
-  document.body.insertAdjacentHTML('afterbegin', '<p style="padding:30px;font:15px system-ui;color:#ddd;background:#111;margin:0">The shared controls (snicker-kit.js) did not load from snicker02.github.io.</p>');
+  document.body.insertAdjacentHTML('afterbegin', '<p style="padding:30px;font:15px system-ui;color:#ddd;background:#111;margin:0">The controls (kit/snicker-kit.js) did not load.</p>');
   throw new Error('snicker-kit missing');
 }
 
@@ -44,6 +45,8 @@ let colorIdx = 0;            // 'Next swatch' colour mode: swatch of the next st
 let dirty = false;
 let loading = false;
 let kit = null;
+let bar = null;              // the buttons on the picture (ui/drawbar.js)
+const shows = (id) => !!kit && kit.itemShown(id);
 const view = { ox: 0, oy: 0, z: 1, fitted: true };
 const dpr = () => Math.min(window.devicePixelRatio || 1, 2.5);
 
@@ -190,9 +193,10 @@ function fitView() {
   const cw = cv.width, ch = cv.height;
   if (!cw || !ch) return;
   const m = (document.body.classList.contains('tabbed') ? 8 : 28) * dpr();
-  view.z = Math.max(0.01, Math.min((cw - 2 * m) / doc.W, (ch - 2 * m) / doc.H));
+  const room = bar ? bar.room() * dpr() : 0, my = room ? Math.min(m, 10 * dpr()) : m;   // the page ends above the buttons of Simple
+  view.z = Math.max(0.01, Math.min((cw - 2 * m) / doc.W, (ch - room - 2 * my) / doc.H));
   view.ox = (cw - doc.W * view.z) / 2;
-  view.oy = (ch - doc.H * view.z) / 2;
+  view.oy = (ch - room - doc.H * view.z) / 2;
   view.fitted = true;
   requestDraw(); updateGuides(); updateCursor();
 }
@@ -1882,6 +1886,80 @@ function drawSpiro() {
 }
 
 // ───────────────────────── kit ─────────────────────────
+// Simple and My setup: a few brushes, colors, size, symmetry, clear
+const EASY_BRUSHES = [
+  ['Shapes', ['circles-dots', 'circles-rings', 'circles-concentric', 'circles-bubbles', 'stars-stars', 'stars-snowflakes', 'organic-hearts', 'organic-petals', 'organic-leaves', 'polygons-shaded-cubes']],
+  ['Lines and chains', ['lines-line', 'circles-pearl-chain', 'circles-slinky', 'lines-chevrons', 'organic-vines', 'webs-web', 'webs-fur']],
+  ['Ornaments', ['art-deco-sunburst', 'art-deco-fans', 'art-deco-jewel-chain', 'mosaic-hex-mosaic', 'mosaic-stained-glass']],
+  ['Glow', ['neon-light-trail', 'neon-glow-lines', 'neon-neon-rings', 'neon-neon-stars', 'neon-glow-dots']]
+];
+const EASY_PALETTES = ['Candy', 'Sunset', 'Ocean', 'Forest', 'Neon', 'Ember', 'Pastel', 'Retro', 'Berry', 'Gold', 'Galaxy', 'Ice', 'Primary', 'Desert', 'Miami Deco'];
+const SOLIDS = [['White', '#f5f5f4'], ['Silver', '#94a3b8'], ['Red', '#ef4444'], ['Orange', '#f97316'], ['Gold', '#f2c46d'], ['Yellow', '#fde047'], ['Lime', '#a3e635'], ['Green', '#22c55e'],
+  ['Teal', '#14b8a6'], ['Cyan', '#22d3ee'], ['Blue', '#3b82f6'], ['Purple', '#a855f7'], ['Pink', '#f472b6'], ['Brown', '#a16207']];
+const EASY_SYMS = [
+  ['none', 'None', ['none'], { sym: 'none' }], ['mirror', 'Mirror', ['mirror'], { sym: 'mirrorX' }], ['water', 'Reflection', ['mirrorY'], { sym: 'mirrorY' }], ['four', 'Four-way', ['four', 2], { sym: 'quad' }],
+  ['k5', 'Star', ['kaleido', 5], { sym: 'kaleido', symN: 5 }], ['k6', 'Snowflake', ['kaleido', 6], { sym: 'kaleido', symN: 6 }], ['k8', 'Mandala', ['kaleido', 8], { sym: 'kaleido', symN: 8 }], ['k12', 'Fine mandala', ['kaleido', 12], { sym: 'kaleido', symN: 12 }],
+  ['r5', 'Pinwheel', ['turn', 5], { sym: 'radial', symN: 5 }], ['r9', 'Swirl', ['turn', 9], { sym: 'radial', symN: 9 }], ['tiles', 'Tiles', ['tiles'], { sym: 'wallpaper', wpGroup: 'p4m', wpCell: 0.25 }], ['hex', 'Honeycomb', ['kaleido', 3], { sym: 'wallpaper', wpGroup: 'p6m', wpCell: 0.3 }]
+];
+const EASY_SIZE = [0.8, 40];
+const COLOR_KEYS = ['cmode', 'color', 'palette', 's1', 's2', 's3', 's4', 's5', 'cycle', 'grad', 'gradLen', 'sample', 'hueJit', 'litJit'];
+const setMany = (vals) => { for (const k in vals) kit.set(k, vals[k]); kit.commit(); };
+const easyColor = () => { const v = kit.values; return v.cmode === 'cycle' ? 'rainbow' : v.cmode === 'solid' ? (SOLIDS.some((c) => c[1] === v.color) ? v.color : 'own') : v.cmode === 'swatch' ? 'pal-' + v.palette : ''; };
+bar = new DrawBar({
+  version: VERSION, stage,
+  brushes: () => EASY_BRUSHES.map(([g, l]) => [g, l.map((id) => ({ key: id, name: BRUSH_BY_ID[id].name }))]), brush: () => activeBrush,
+  pickBrush(id) {   // a brush keeps the colors and the symmetry you picked
+    const keep = {}; for (const k of COLOR_KEYS.concat(['sym', 'symN', 'wpGroup', 'wpCell', 'wpAspect'])) keep[k] = kit.values[k];
+    applyBrush(id); store.set('brushSym', false); setMany(Object.assign(keep, shows('guide') || shows('top.guide') ? {} : { guide: 'free' })); setTool('draw');
+  },
+  drawBrush(id, c) {
+    const st = thumbStroke(BRUSH_BY_ID[id], kit), o = { bg: hexRgb(kit.values.bg), photoA: 0, pm: [1, 1, 0, 0], paste: [0, 0, 0] };
+    const px = R.renderPixels(c.width, c.height, (t) => { const e = env(c.width, c.height); R.drawStamps(new StrokeGen(st, e).all(), e.S, blendOf(st), t, lensOf(st)); }, o);
+    c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer), c.width, c.height), 0, 0);
+  },
+  colors: () => [['Color sets', [{ key: 'rainbow', name: 'Rainbow', css: 'linear-gradient(90deg, #ff5252, #ffc107, #4caf50, #29b6f6, #7e57c2)' }, ...EASY_PALETTES.map((n) => {
+    const c = PALETTES.find((p) => p[0] === n)[1]; return { key: 'pal-' + n, name: n, css: 'linear-gradient(90deg, ' + c.map((x, i) => `${x} ${i * 20}% ${i * 20 + 20}%`).join(', ') + ')' }; })]],
+    ['One color', SOLIDS.map(([name, c]) => ({ key: c, name, css: c }))]],
+  color: easyColor,
+  pickColor(k) { setMany(k === 'rainbow' ? { cmode: 'cycle', cycle: 1 } : /^pal-/.test(k) ? { cmode: 'swatch', palette: k.slice(4) } : { cmode: 'solid', color: k }); },
+  ownColor: () => kit.values.color, setOwnColor(hex) { setMany({ cmode: 'solid', color: hex }); },
+  size: () => { return Math.log(clamp(kit.values.size, EASY_SIZE[0], EASY_SIZE[1]) / EASY_SIZE[0]) / Math.log(EASY_SIZE[1] / EASY_SIZE[0]); },
+  setSize(t) { kit.set('size', EASY_SIZE[0] * Math.pow(EASY_SIZE[1] / EASY_SIZE[0], t)); }, sizeDone() { kit.commit(); },
+  sizePx: () => (kit.values.size / 100) * Math.min(doc.W, doc.H) * view.z / dpr(),
+  syms: () => EASY_SYMS.map(([key, name, ic]) => ({ key, name, icon: symIcon(...ic) })),
+  sym: () => { const o = EASY_SYMS.find((x) => Object.entries(x[3]).every(([k, v]) => kit.values[k] === v)); return o ? o[0] : ''; },
+  pickSym(k) { store.set('brushSym', false); setMany(Object.assign({ symCx: 0.5, symCy: 0.5, wpAspect: 1 }, EASY_SYMS.find((x) => x[0] === k)[3])); },
+  clear: clearDrawing,
+  moved: () => !!kit && (!!kit.values.view3d || !view.fitted),
+  resetView() { if (kit.values.view3d) { kit.set('view3d', false); kit.commit(); } fitView(); }   // out of the 3D view too
+});
+// a setup was picked: a tool without a button is put away
+function shown() {
+  if (!shows('tool.' + tool)) setTool('draw');
+  bar.shut(); requestAnimationFrame(() => { if (view.fitted) fitView(); });
+}
+const onPicture = 'On the picture', TOP = 'Top bar';
+const levels = {
+  simple: ['top.undo', 'top.export', 'bar.brushes', 'bar.colors', 'bar.size', 'bar.sym', 'bar.clear', 'bar.view'],
+  labels: { export: 'Save' },
+  save: async () => {   // Simple: one press, the picture at 2880 on its longer side
+    const a = doc.W / doc.H, L = Math.min(2880, R.maxSize), w = Math.round(a >= 1 ? L : L * a), h = Math.round(a >= 1 ? L / a : L);
+    try { download(await renderBlob(w, h, 'image/png'), APP + '.png'); kit.toast('Saved ' + w + ' × ' + h); } catch (e) { kit.toast('Saving did not work: ' + e.message); }
+  },
+  items: [
+    { id: 'bar.brushes', label: 'Brushes', group: onPicture, tip: '27 brushes, picked by their picture', els: [bar.btn.brushes] },
+    { id: 'bar.colors', label: 'Colors', group: onPicture, tip: 'What the next strokes are drawn in', els: [bar.btn.colors] },
+    { id: 'bar.size', label: 'Size', group: onPicture, tip: 'How wide the brush is', els: [bar.btn.size] },
+    { id: 'bar.sym', label: 'Symmetry', group: onPicture, tip: 'How the next strokes are repeated', els: [bar.btn.sym] },
+    { id: 'bar.clear', label: 'Clear', group: onPicture, tip: 'Starts over; Undo brings it back', els: [bar.btn.clear] },
+    { id: 'bar.view', label: 'Reset view', group: onPicture, tip: 'Shows once you have zoomed or moved', els: [bar.btn.view] }
+  ],
+  note: false,   // a brush sets dozens of values: "hidden in use" would always be on
+  onChange: () => { if (kit && toolBtns.draw) shown(); }
+};
+// the app's own buttons in the top bar
+function topItem(id, label, tip, el) { levels.items.push({ id, label, group: TOP, tip, els: [el] }); }
+
 const appApi = {
   buildPicker, setTool, randomSwatches, openFile, removePhoto, clearDrawing, saveDrawing,
   replay, recordLive, recordLoop, autoGenerate, reset3d, drawSpiro, layerOp, snapView,
@@ -1891,7 +1969,7 @@ const appApi = {
 let saveT = 0;
 const SECTION_DEFS = sections(appApi);
 kit = SnickerKit.create({
-  app: APP, version: VERSION, viewer: stage,
+  app: APP, version: VERSION, viewer: stage, levels,
   sections: SECTION_DEFS,
   presetIn(j) {   // Presets > Load preset from file: a drawing file opens as a drawing; photo-only settings fall back without a photo
     if (j && Array.isArray(j.strokes)) { loadDrawing(j).catch((e) => kit.toast('Not a Kosmema drawing: ' + e.message)); return {}; }
@@ -2101,40 +2179,40 @@ setOblique(); renderAll();
 for (const [id, label, tip, icon] of TOOL_DEFS) {
   const b = document.createElement('button');
   b.type = 'button'; b.title = tip; b.innerHTML = icon; b.setAttribute('aria-label', label);
-  b.classList.add('sk-icon-only');
+  b.classList.add('sk-icon-only', 'km-tool', 'km-' + id);
   b.addEventListener('click', () => setTool(id));
-  kit.addTop(b); toolBtns[id] = b;
+  kit.addTop(b); toolBtns[id] = b; topItem('tool.' + id, { draw: 'Draw', erase: 'Eraser', pick: 'Eyedropper', pan: 'Hand' }[id], tip, b);
 }
 {
   const fit = document.createElement('button');
   fit.type = 'button'; fit.title = 'Fit the canvas in the view (0)';
   fit.innerHTML = SnickerKit.icon('crop'); fit.setAttribute('aria-label', 'Fit'); fit.classList.add('sk-icon-only');
   fit.addEventListener('click', fitView);
-  kit.addTop(fit);
+  kit.addTop(fit); topItem('top.fit', 'Fit', 'The whole canvas in view', fit);
   const clr = document.createElement('button');
   clr.type = 'button'; clr.title = 'Clear the drawing and keep the photo (Delete). Undo brings it back.';
   clr.innerHTML = SVG('<path d="M2.5 4.5h11M6 4.5V2.5h4v2M4 4.5l.8 9h6.4l.8-9M6.8 7v4.5M9.2 7v4.5"/>') + '<span>Clear</span>';
   clr.addEventListener('click', clearDrawing);
-  kit.addTop(clr);
+  kit.addTop(clr); topItem('top.clear', 'Clear', 'The same as on the picture', clr);
   gridBtn = document.createElement('button');
   gridBtn.type = 'button'; gridBtn.title = 'Snap to grid on / off (G). Grid type and size: Grid & guides';
   gridBtn.innerHTML = SnickerKit.icon('tidy'); gridBtn.setAttribute('aria-label', 'Grid'); gridBtn.classList.add('sk-icon-only');
   gridBtn.addEventListener('click', () => { kit.set('grid', !kit.get('grid')); kit.commit(); });
-  kit.addTop(gridBtn);
+  kit.addTop(gridBtn); topItem('top.grid', 'Snap to grid', 'Lines shapes up on a grid', gridBtn);
   guideBtn = document.createElement('button');
   guideBtn.type = 'button'; guideBtn.title = 'Stroke guide: Free / Straight line / Circle or arc (L). Hold Shift for a straight line.';
   guideBtn.addEventListener('click', cycleGuide);
-  kit.addTop(guideBtn);
+  kit.addTop(guideBtn); topItem('top.guide', 'Stroke guide', 'Free, straight line or arc', guideBtn);
   polyClose = document.createElement('button');
   polyClose.type = 'button'; polyClose.title = 'Close the polyline back to its first point (Enter)';
   polyClose.innerHTML = SnickerKit.icon('shape') + '<span>Close shape</span>';
   polyClose.addEventListener('click', closePoly);
-  kit.addTop(polyClose);
+  kit.addTop(polyClose); topItem('top.close', 'Close shape', 'For polyline brushes', polyClose);
   polyNew = document.createElement('button');
   polyNew.type = 'button'; polyNew.title = 'Start a new line: the next polyline or echo stroke starts fresh (N)';
   polyNew.innerHTML = SnickerKit.icon('dot') + '<span>New line</span>';
   polyNew.addEventListener('click', endPoly);
-  kit.addTop(polyNew);
+  kit.addTop(polyNew); topItem('top.newline', 'New line', 'For polyline and echo brushes', polyNew);
 }
 
 // restore the last settings (or start from the default brush)
@@ -2148,6 +2226,7 @@ if (saved && typeof saved === 'object') {
 loading = false;
 kit.commit();
 setTool('draw');
+kit.setLevel(kit.level);   // now that the top-bar buttons are in the list
 syncPolyButtons();
 syncTopToggles();
 rebuildCanvas();
@@ -2155,23 +2234,24 @@ resize();
 syncHistory();
 
 // keys
+const keyTool = (t) => { if (shows('tool.' + t)) setTool(t); };
 document.addEventListener('keydown', (e) => {
   const t = e.target;
   if (t && (t.tagName === 'INPUT' && !/^(range|checkbox|button|color)$/.test(t.type) || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key;
   if (k === ' ') { if (!spaceDown) { spaceDown = true; cv.dataset.space = '1'; } if (t === document.body || stage.contains(t)) e.preventDefault(); return; }
-  if (k === 'd' || k === 'D') setTool('draw');
-  else if (k === 'x' || k === 'X') setTool('erase');
-  else if (k === 'i' || k === 'I') setTool('pick');
-  else if (k === 'h' || k === 'H') setTool('pan');
+  if (k === 'd' || k === 'D') keyTool('draw');
+  else if (k === 'x' || k === 'X') keyTool('erase');
+  else if (k === 'i' || k === 'I') keyTool('pick');
+  else if (k === 'h' || k === 'H') keyTool('pan');
   else if (k === '0') fitView();
   else if (k === '[') { kit.set('size', kit.get('size') / 1.15); kit.commit(); }
   else if (k === ']') { kit.set('size', kit.get('size') * 1.15); kit.commit(); }
   else if (k === 'Enter' && curPoly) { if (t && t.tagName === 'BUTTON') return; e.preventDefault(); closePoly(); }
   else if (k === 'n' || k === 'N') { endPoly(); kit.toast('New line'); }
-  else if (k === 'g' || k === 'G') { kit.set('grid', !kit.get('grid')); kit.commit(); kit.toast('Snap to grid ' + (kit.get('grid') ? 'on' : 'off')); }
-  else if (k === 'l' || k === 'L') cycleGuide();
+  else if (k === 'g' || k === 'G') { if (!shows('top.grid') && !shows('grid')) return; kit.set('grid', !kit.get('grid')); kit.commit(); kit.toast('Snap to grid ' + (kit.get('grid') ? 'on' : 'off')); }
+  else if (k === 'l' || k === 'L') { if (shows('guide') || shows('top.guide')) cycleGuide(); }
   else if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); clearDrawing(); }
 });
 document.addEventListener('keyup', (e) => { if (e.key === ' ') { spaceDown = false; delete cv.dataset.space; } });
@@ -2200,4 +2280,5 @@ const sup = recordingSupport();
 if (!sup.mp4 && !sup.webm) console.info('Kosmema: this browser cannot record video.');
 
 // test hook
-window.__km = { kit, doc, view, R, env, renderAll, debug3d: (nx, ny) => { const H = layerH(cam3d(cv.width, cv.height, false)), u = nx * 2 - 1, v = 1 - ny * 2, x = u * H[0][0] + v * H[1][0] + H[2][0], y = u * H[0][1] + v * H[1][1] + H[2][1], w = u * H[0][2] + v * H[1][2] + H[2][2], d = dpr(); return [((x / w + 1) / 2) * cv.width / d, ((1 - y / w) / 2) * cv.height / d]; }, applyBrush, renderBlob, get photo() { return photo; }, undo, redo, setTool, replay, stopReplay, loadDrawing, recordLoop, app: appApi };
+window.__kit = kit;
+window.__km = { kit, bar, doc, view, R, env, renderAll, debug3d: (nx, ny) => { const H = layerH(cam3d(cv.width, cv.height, false)), u = nx * 2 - 1, v = 1 - ny * 2, x = u * H[0][0] + v * H[1][0] + H[2][0], y = u * H[0][1] + v * H[1][1] + H[2][1], w = u * H[0][2] + v * H[1][2] + H[2][2], d = dpr(); return [((x / w + 1) / 2) * cv.width / d, ((1 - y / w) / 2) * cv.height / d]; }, applyBrush, renderBlob, get photo() { return photo; }, undo, redo, setTool, replay, stopReplay, loadDrawing, recordLoop, app: appApi };

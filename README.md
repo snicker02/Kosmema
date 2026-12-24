@@ -4,6 +4,16 @@
 
 Kosmema (Greek *κόσμημα*, "ornament") is a decorative sketching app for the browser. Every stroke lays down shapes: stamps, chains, rays, webs and mosaics. It's a spiritual successor to Deco Sketch, the iOS and Android app by Ben Guerrette, which is no longer available.
 
+## Simple, My setup and Full
+
+Three buttons in the top bar decide how much of the app you see. Your drawing stays the same whichever you pick.
+
+- **Simple** (the default, never changes): Brushes, Colors, Size, Symmetry, Clear and Reset view on the picture; Save, undo/redo, theme, Shelf, fullscreen and help in the top bar.
+- **My setup**: starts as a copy of Simple. **Add or remove** lets you tick any other setting or tool in the app.
+- **Full**: everything.
+
+**Brushes** has 27 of the brushes, to pick by their picture. **Colors** offers a rainbow, 15 color sets, single colors, or any color you like. **Symmetry** has 12 ready-made kinds. They all apply to the next strokes, and a new brush keeps the colors and symmetry you picked. **Clear** starts over, and Undo brings the drawing back.
+
 ## Features
 
 - **177 brushes in 13 categories** (plus **My brushes**): Art Deco, Retro, Lens, Circles, Blocks, Triangles, Polygons, Stars, Lines, Webs, Organic, Mosaic and Neon. Each one has a live preview. Picking a brush is only a starting point, and every setting stays editable.
@@ -64,13 +74,16 @@ engine/photo.js     photo decode, cover fit, CPU sampling pyramid
 engine/recorder.js  WebM / MP4 recording (MediaRecorder, or WebCodecs + a small MP4 muxer)
 engine/spiro.js     spirograph curves (hypotrochoid, epitrochoid, rose) as stroke points
 engine/util.js      random numbers, color conversion, shape table
+ui/                 the buttons, brush gallery and small pickers on the picture (Simple, My setup)
+kit/                this app's own copy of snicker-kit, with the three setups
 snicker-ui.js       shared themes + export file names
 ```
 
-The app uses WebGL1 and has no dependencies. Desktop and phone layouts come from the shared `snicker-kit` on snicker02.github.io.
+The app uses WebGL1 and has no dependencies. Desktop and phone layouts come from `snicker-kit` (its own copy in `kit/`).
 
 ## Changelog
 
+- **3.11.0** — Three setups: **Simple** has the few buttons most people need, **My setup** shows only the settings you tick, and **Full** is the whole app. In Simple, **Brushes**, **Colors**, **Size**, **Symmetry** and **Clear** are right on the picture.
 - **3.10.0**: layer controls and snap views. Each layer now has its own opacity and blend mode (Normal, Glow, Screen, Multiply, Overlay, Difference and the rest), applied to the whole layer including its repeats; in the 3D view opacity applies, blend shows as Normal. New layer buttons: Move layer back / forward (swaps it with its neighbour, settings and all), Merge down, Move last stroke here, Clear this layer; each is one Undo step. New Snap view group: Front, Back, Left side, Right side, Top, Bottom, and Turn / Tilt / Roll ±90°, eased along the shortest way round (turns the 3D view on if it is off).
 - **3.9.0**: Spirograph (Auto → Spirograph): hypotrochoid, epitrochoid and rose curves drawn as a stroke with the current brush, with a dashed preview while you tune them. Ported from Wireframe Trail Studio.
 - **3.8.0**: much better video. MP4 now uses the browser's H.264 encoder directly (WebCodecs), so the bitrate and frame rate you set are what you get. Record one loop and Record replay render off-screen frame by frame: every frame at exactly the set FPS, at any size (2160p60 included), however long each frame takes to draw, with a progress readout on the red badge; loops join seamlessly. New Quality setting: Auto (scales the bitrate with size × FPS), High, Maximum, or Custom bitrate (up to 100 Mbps). Record live stays real time. WebM still records in real time through MediaRecorder.
