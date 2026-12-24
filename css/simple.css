@@ -101,3 +101,8 @@ body.sk-simple .db-pop, body.sk-mysetup .db-pop { padding: 12px; gap: 12px; }
 body.sk .sk-top:has(.km-tool:not(.km-draw):not(.sk-lv-off)) .km-draw.sk-lv-off { display: inline-flex !important; }
 body.sk-simple .km-hint span { display: none; }   /* photos and panning are not among Simple's buttons */
 body.tabbed.sk-simple .km-credit, body.tabbed.sk-mysetup .km-credit { top: 4px; bottom: auto; }   /* clear of the buttons */
+/* the photo's own colors: one wide button above the color sets, only with a photo open */
+.db-g[hidden] { display: none; }
+.db-g:has([data-key="photo"]) .db-chips { display: block; }
+.sk .sb-strip .db-chip[data-key="photo"] { width: 100%; font-size: 13px; }
+.db-photo { flex-wrap: wrap; justify-content: center; }
